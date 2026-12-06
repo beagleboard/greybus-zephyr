@@ -120,7 +120,7 @@ static void gb_spi_protocol_transfer(uint16_t cport, struct gb_message *req,
 		return gb_transport_message_empty_response_send(req, GB_OP_INTERNAL, cport);
 	}
 
-	conf.slave = req_data->chip_select;
+	conf.peripheral = req_data->chip_select;
 	if (req_data->mode & GB_SPI_MODE_CPHA) {
 		conf.operation |= SPI_MODE_CPHA;
 	}
