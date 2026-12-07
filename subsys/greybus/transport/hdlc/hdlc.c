@@ -134,16 +134,14 @@ static void hdlc_rx_handler(struct k_work *work)
 	uint8_t *data;
 	int ret;
 
-	ret = ring_buf_get_claim(&hdlc_rx_ringbuf, &data, HDLC_MAX_BLOCK_SIZE);
+	ret = MIN(ring_buf_get_ptr(&hdlc_rx_ringbuf, &data, 0), HDLC_MAX_BLOCK_SIZE);
 	ret = hdlc_process_buffer(data, ret);
 	if (ret < 0) {
 		LOG_ERR("Error processing HDLC buffer");
+		return;
 	}
 
-	ret = ring_buf_get_finish(&hdlc_rx_ringbuf, ret);
-	if (ret < 0) {
-		LOG_ERR("Cannot flush ring buffer (%d)", ret);
-	}
+	ring_buf_consume(&hdlc_rx_ringbuf, ret);
 }
 
 int hdlc_block_send_sync(const uint8_t *buffer, size_t buffer_len, uint8_t address)
@@ -182,15 +180,13 @@ int hdlc_init(hdlc_process_frame_callback process_cb, hdlc_send_frame_callback s
 
 uint32_t hdlc_rx_start(uint8_t **buf)
 {
-	return ring_buf_put_claim(&hdlc_rx_ringbuf, buf, HDLC_MAX_BLOCK_SIZE);
+	return MIN(ring_buf_put_ptr(&hdlc_rx_ringbuf, buf, 0), HDLC_MAX_BLOCK_SIZE);
 }
 
 int hdlc_rx_finish(uint32_t written)
 {
-	int ret;
-
-	ret = ring_buf_put_finish(&hdlc_rx_ringbuf, written);
+	ring_buf_commit(&hdlc_rx_ringbuf, written);
 	k_work_submit(&hdlc_rx_work);
 
-	return ret;
+	return 0;
 }
