@@ -133,14 +133,14 @@ static void gb_pending_message_worker(void *p1, void *p2, void *p3)
 
 int greybus_rx_handler(uint16_t cport, struct gb_message *msg)
 {
-	const struct gb_driver *drv;
+	const struct gb_cport *cport_ptr;
 	const struct gb_msg_with_cport item = {
 		.cport = cport,
 		.msg = msg,
 	};
 
-	drv = gb_cport_get(cport)->driver;
-	if (!drv || !drv->op_handler) {
+	cport_ptr = gb_cport_get(cport);
+	if (!cport_ptr || !cport_ptr->driver || !cport_ptr->driver->op_handler) {
 		LOG_ERR("Cport %u does not have a valid driver registered", cport);
 		gb_message_dealloc(msg);
 		return 0;
