@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <string.h>
 #include "greybus/greybus_messages.h"
 #include "greybus/greybus_protocols.h"
 #include <zephyr/ztest.h>
@@ -22,7 +23,7 @@ static int ap_send(struct gb_interface *intf, struct gb_message *msg, uint16_t c
 	struct gb_message *resp;
 	const struct gb_msg_with_cport msg_copy = {
 		.cport = cport,
-		.msg = gb_message_copy(msg),
+		.msg = msg,
 	};
 
 	if (cport == 0) {
@@ -40,7 +41,12 @@ static int ap_send(struct gb_interface *intf, struct gb_message *msg, uint16_t c
 		}
 	}
 
-	return k_msgq_put(&rx_msgq, &msg_copy, K_NO_WAIT);
+	ret = k_msgq_put(&rx_msgq, &msg_copy, K_NO_WAIT);
+	if (ret < 0) {
+		gb_message_dealloc(msg);
+	}
+
+	return ret;
 }
 
 static struct gb_interface intf = {
@@ -141,7 +147,113 @@ ZTEST(greybus_standalone_tests, test_get_manifest_size)
 		      "Unexpected payload length");
 
 	resp_data = (const struct gb_control_get_manifest_size_response *)msg.msg->payload;
-	zassert_equal(resp_data->size, manifest_size(), "Invalid manifest size");
+	zassert_equal(sys_le16_to_cpu(resp_data->size), manifest_size(), "Invalid manifest size");
 
 	gb_message_dealloc(msg.msg);
+}
+
+static struct gb_message *send_control_request(struct gb_message *req, uint8_t expected_type)
+{
+	int ret;
+	struct gb_msg_with_cport msg;
+
+	zassert_not_null(req, "Failed to allocate control request");
+
+	ret = gb_apbridge_send(AP_INF_ID, 1, req);
+	zassert_equal(ret, 0, "Failed to send request to node");
+
+	ret = k_msgq_get(&rx_msgq, &msg, K_SECONDS(5));
+	zassert_equal(ret, 0, "Expected control response, got nothing");
+	zassert(gb_message_is_response(msg.msg), "Expected response message");
+	zassert_equal(gb_message_type(msg.msg), GB_RESPONSE(expected_type),
+		      "Unexpected response type");
+	zassert_equal(msg.cport, 1, "Expected message from node");
+
+	return msg.msg;
+}
+
+ZTEST(greybus_standalone_tests, test_get_manifest)
+{
+	uint8_t expected[256];
+	size_t msize = manifest_size();
+
+	zassert_true(msize <= sizeof(expected), "Manifest larger than test buffer");
+	zassert_equal(manifest_create(expected, msize), (int)msize,
+		      "Failed to build expected manifest");
+
+	/* Repeatedly request manifest to ensure req is not leaked from the 2KB Greybus heap */
+	for (int i = 0; i < 128; i++) {
+		struct gb_message *req =
+			gb_message_request_alloc(0, GB_CONTROL_TYPE_GET_MANIFEST, false);
+		struct gb_message *resp = send_control_request(req, GB_CONTROL_TYPE_GET_MANIFEST);
+
+		zassert(gb_message_is_success(resp), "get manifest request failed");
+		zassert_equal(gb_message_payload_len(resp), msize, "Unexpected manifest length");
+		zassert_mem_equal(resp->payload, expected, msize, "Manifest payload mismatch");
+
+		gb_message_dealloc(resp);
+	}
+}
+
+ZTEST(greybus_standalone_tests, test_connected_invalid)
+{
+	struct gb_message *req;
+	struct gb_message *resp;
+	struct gb_control_connected_request *req_data;
+
+	/* Short payload */
+	req = gb_message_request_alloc(0, GB_CONTROL_TYPE_CONNECTED, false);
+	resp = send_control_request(req, GB_CONTROL_TYPE_CONNECTED);
+	zassert_equal(resp->header.result, GB_OP_INVALID, "Expected GB_OP_INVALID for short req");
+	gb_message_dealloc(resp);
+
+	/* Out-of-range cport_id */
+	req = gb_message_request_alloc(sizeof(*req_data), GB_CONTROL_TYPE_CONNECTED, false);
+	zassert_not_null(req, "Failed to allocate connected request");
+	req_data = (struct gb_control_connected_request *)req->payload;
+	req_data->cport_id = sys_cpu_to_le16(GREYBUS_CPORT_COUNT);
+
+	resp = send_control_request(req, GB_CONTROL_TYPE_CONNECTED);
+	zassert_equal(resp->header.result, GB_OP_INVALID,
+		      "Expected GB_OP_INVALID for invalid cport");
+	gb_message_dealloc(resp);
+}
+
+ZTEST(greybus_standalone_tests, test_disconnected_invalid)
+{
+	struct gb_message *req;
+	struct gb_message *resp;
+	struct gb_control_disconnected_request *req_data;
+
+	/* Short payload */
+	req = gb_message_request_alloc(0, GB_CONTROL_TYPE_DISCONNECTED, false);
+	resp = send_control_request(req, GB_CONTROL_TYPE_DISCONNECTED);
+	zassert_equal(resp->header.result, GB_OP_INVALID, "Expected GB_OP_INVALID for short req");
+	gb_message_dealloc(resp);
+
+	/* Out-of-range cport_id */
+	req = gb_message_request_alloc(sizeof(*req_data), GB_CONTROL_TYPE_DISCONNECTED, false);
+	zassert_not_null(req, "Failed to allocate disconnected request");
+	req_data = (struct gb_control_disconnected_request *)req->payload;
+	req_data->cport_id = sys_cpu_to_le16(GREYBUS_CPORT_COUNT);
+
+	resp = send_control_request(req, GB_CONTROL_TYPE_DISCONNECTED);
+	zassert_equal(resp->header.result, GB_OP_INVALID,
+		      "Expected GB_OP_INVALID for invalid cport");
+	gb_message_dealloc(resp);
+}
+
+ZTEST(greybus_standalone_tests, test_rx_invalid_cport)
+{
+	int ret;
+	struct gb_msg_with_cport msg;
+	struct gb_message *req = gb_message_request_alloc(0, GB_CONTROL_TYPE_VERSION, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+
+	ret = greybus_rx_handler(GREYBUS_CPORT_COUNT + 1, req);
+	zassert_equal(ret, 0, "Unexpected error from greybus_rx_handler");
+
+	ret = k_msgq_get(&rx_msgq, &msg, K_MSEC(50));
+	zassert_equal(ret, -EAGAIN, "Expected no response for invalid cport");
 }
