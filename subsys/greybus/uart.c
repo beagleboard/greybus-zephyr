@@ -145,9 +145,11 @@ static void gb_uart_set_line_coding(uint16_t cport, struct gb_message *req,
 
 	switch (req_data->flow_control) {
 	case 0:
+		conf.flow_ctrl = UART_CFG_FLOW_CTRL_NONE;
 		break;
-	case 0x01:
+	case GB_SERIAL_AUTO_RTSCTS_EN:
 		conf.flow_ctrl = UART_CFG_FLOW_CTRL_RTS_CTS;
+		break;
 	default:
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -215,9 +217,9 @@ static void uart_irq_cb(const struct device *dev, void *user_data)
 	}
 
 	req_data->flags = 0;
-	req_data->size = ret;
-	req->header.size =
-		ret + sizeof(struct gb_message) + sizeof(struct gb_uart_recv_data_request);
+	req_data->size = sys_cpu_to_le16(ret);
+	req->header.size = sys_cpu_to_le16(ret + sizeof(struct gb_operation_msg_hdr) +
+					   sizeof(struct gb_uart_recv_data_request));
 
 	if (ret) {
 		gb_transport_message_send(req, cport);
