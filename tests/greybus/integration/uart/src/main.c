@@ -11,6 +11,7 @@
 #include <greybus-utils/manifest.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
+#include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/serial/uart_emul.h>
 
 #define TX_DATA_SIZE 128
@@ -136,4 +137,96 @@ ZTEST(greybus_uart_tests, test_receive_data)
 	for (i = 0; i < TX_DATA_SIZE; i++) {
 		zassert_equal(buf[i], i, "Invalid tx data");
 	}
+}
+
+static void send_line_coding(uint32_t rate, uint8_t format, uint8_t parity, uint8_t data_bits,
+			     uint8_t flow_control, uint8_t expected_result)
+{
+	struct gb_msg_with_cport resp;
+	struct gb_uart_set_line_coding_request *req_data;
+	struct gb_message *req =
+		gb_message_request_alloc(sizeof(*req_data), GB_UART_TYPE_SET_LINE_CODING, false);
+
+	req_data = (struct gb_uart_set_line_coding_request *)req->payload;
+	req_data->rate = sys_cpu_to_le32(rate);
+	req_data->format = format;
+	req_data->parity = parity;
+	req_data->data_bits = data_bits;
+	req_data->flow_control = flow_control;
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert_equal(gb_message_type(resp.msg), GB_RESPONSE(GB_UART_TYPE_SET_LINE_CODING),
+		      "Invalid response type");
+	zassert_equal(resp.msg->header.result, expected_result, "Unexpected line coding result");
+	zassert_equal(gb_message_payload_len(resp.msg), 0, "Invalid response size");
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_uart_tests, test_set_line_coding)
+{
+	struct uart_config cfg = {0};
+
+	send_line_coding(115200, GB_SERIAL_1_STOP_BITS, GB_SERIAL_NO_PARITY, 8,
+			 GB_SERIAL_AUTO_RTSCTS_EN, GB_OP_SUCCESS);
+	zassert_ok(uart_config_get(dev, &cfg), "Failed to get UART config");
+	zassert_equal(cfg.baudrate, 115200, "Invalid baudrate");
+	zassert_equal(cfg.stop_bits, UART_CFG_STOP_BITS_1, "Invalid stop bits");
+	zassert_equal(cfg.parity, UART_CFG_PARITY_NONE, "Invalid parity");
+	zassert_equal(cfg.data_bits, UART_CFG_DATA_BITS_8, "Invalid data bits");
+	zassert_equal(cfg.flow_ctrl, UART_CFG_FLOW_CTRL_RTS_CTS, "Invalid flow control");
+
+	send_line_coding(9600, GB_SERIAL_2_STOP_BITS, GB_SERIAL_EVEN_PARITY, 7, 0, GB_OP_SUCCESS);
+	zassert_ok(uart_config_get(dev, &cfg), "Failed to get UART config");
+	zassert_equal(cfg.baudrate, 9600, "Invalid baudrate");
+	zassert_equal(cfg.stop_bits, UART_CFG_STOP_BITS_2, "Invalid stop bits");
+	zassert_equal(cfg.parity, UART_CFG_PARITY_EVEN, "Invalid parity");
+	zassert_equal(cfg.data_bits, UART_CFG_DATA_BITS_7, "Invalid data bits");
+	zassert_equal(cfg.flow_ctrl, UART_CFG_FLOW_CTRL_NONE, "Invalid flow control");
+
+	send_line_coding(115200, GB_SERIAL_1_STOP_BITS, GB_SERIAL_NO_PARITY, 8, 0xff,
+			 GB_OP_INVALID);
+}
+
+static void send_control_line_state(uint8_t control)
+{
+	struct gb_msg_with_cport resp;
+	struct gb_uart_set_control_line_state_request *req_data;
+	struct gb_message *req = gb_message_request_alloc(
+		sizeof(*req_data), GB_UART_TYPE_SET_CONTROL_LINE_STATE, false);
+
+	req_data = (struct gb_uart_set_control_line_state_request *)req->payload;
+	req_data->control = control;
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert(gb_message_is_success(resp.msg), "Set control line state failed");
+	zassert_equal(gb_message_type(resp.msg), GB_RESPONSE(GB_UART_TYPE_SET_CONTROL_LINE_STATE),
+		      "Invalid response type");
+	zassert_equal(gb_message_payload_len(resp.msg), 0, "Invalid response size");
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_uart_tests, test_set_control_line_state)
+{
+	uint32_t dtr = 0;
+	uint32_t rts = 0;
+
+	send_control_line_state(GB_UART_CTRL_DTR | GB_UART_CTRL_RTS);
+	zassert_ok(uart_emul_get_line_ctrl(dev, UART_LINE_CTRL_DTR, &dtr), "Failed to get DTR");
+	zassert_ok(uart_emul_get_line_ctrl(dev, UART_LINE_CTRL_RTS, &rts), "Failed to get RTS");
+	zassert_not_equal(dtr, 0, "DTR should be asserted");
+	zassert_not_equal(rts, 0, "RTS should be asserted");
+
+	send_control_line_state(0);
+	zassert_ok(uart_emul_get_line_ctrl(dev, UART_LINE_CTRL_DTR, &dtr), "Failed to get DTR");
+	zassert_ok(uart_emul_get_line_ctrl(dev, UART_LINE_CTRL_RTS, &rts), "Failed to get RTS");
+	zassert_equal(dtr, 0, "DTR should be cleared");
+	zassert_equal(rts, 0, "RTS should be cleared");
 }
