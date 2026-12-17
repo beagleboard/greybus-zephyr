@@ -218,3 +218,16 @@ ZTEST(greybus_svc_tests, test_module_removed)
 	svc_reply_success(req);
 	gb_message_dealloc(req);
 }
+
+ZTEST(greybus_svc_tests, test_unsupported_request)
+{
+	struct gb_message *resp;
+
+	resp = svc_request(gb_message_request_alloc(0, GB_SVC_TYPE_INTF_EJECT, false));
+
+	zassert_equal(gb_message_type(resp), GB_RESPONSE(GB_SVC_TYPE_INTF_EJECT),
+		      "Expected eject response");
+	zassert_equal(resp->header.result, GB_OP_INVALID, "Expected invalid result");
+
+	gb_message_dealloc(resp);
+}
