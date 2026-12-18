@@ -95,6 +95,46 @@ ZTEST(greybus_uart_tests, test_send_data)
 	}
 }
 
+ZTEST(greybus_uart_tests, test_send_data_invalid_size)
+{
+	struct gb_msg_with_cport resp;
+	struct gb_uart_send_data_request *req_data;
+	struct gb_message *req =
+		gb_message_request_alloc(sizeof(*req_data) + 4, GB_UART_TYPE_SEND_DATA, false);
+
+	req_data = (struct gb_uart_send_data_request *)req->payload;
+	/* Claim more data than the request actually contains. */
+	req_data->size = sys_cpu_to_le16(8);
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert_equal(gb_message_type(resp.msg), GB_RESPONSE(GB_UART_TYPE_SEND_DATA),
+		      "Invalid response type");
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected GB_OP_INVALID");
+	zassert_equal(gb_message_payload_len(resp.msg), 0, "Invalid response size");
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_uart_tests, test_send_data_short_message)
+{
+	struct gb_msg_with_cport resp;
+	struct gb_message *req = gb_message_request_alloc(1, GB_UART_TYPE_SEND_DATA, false);
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert_equal(gb_message_type(resp.msg), GB_RESPONSE(GB_UART_TYPE_SEND_DATA),
+		      "Invalid response type");
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected GB_OP_INVALID");
+	zassert_equal(gb_message_payload_len(resp.msg), 0, "Invalid response size");
+
+	gb_message_dealloc(resp.msg);
+}
+
 static void rx_data(uint8_t buf[], size_t len)
 {
 	struct gb_msg_with_cport req;
