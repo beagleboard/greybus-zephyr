@@ -18,7 +18,7 @@ static void fw_mgmt_interface_fw_version(uint16_t cport, struct gb_message *req)
 {
 	int ret;
 	struct mcuboot_img_header hdr;
-	uint8_t active_slot = boot_fetch_active_slot();
+	uint8_t active_slot = boot_fetch_active_slot_area_id();
 	struct gb_fw_mgmt_interface_fw_version_response resp_data;
 
 	ret = boot_read_bank_header(active_slot, &hdr, sizeof(hdr));
