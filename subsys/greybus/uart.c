@@ -61,18 +61,30 @@ static void gb_uart_receive_credits(uint16_t cport, uint16_t count)
 static void gb_uart_send_data(uint16_t cport, struct gb_message *req, const struct device *dev)
 {
 	size_t i;
+	uint16_t size;
 	const struct gb_uart_send_data_request *req_data =
 		(const struct gb_uart_send_data_request *)req->payload;
+
+	if (gb_message_payload_len(req) < sizeof(*req_data)) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
+	size = sys_le16_to_cpu(req_data->size);
+	if (gb_message_payload_len(req) < sizeof(*req_data) + size) {
+		LOG_ERR("Invalid send data size: %u", size);
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
 
 	/* Success response does not signify that writing is done. So can be sent early */
 	gb_transport_message_empty_response_send_no_free(req, GB_OP_SUCCESS, cport);
 
-	for (i = 0; i < sys_le16_to_cpu(req_data->size); i++) {
+	for (i = 0; i < size; i++) {
 		uart_poll_out(dev, req_data->data[i]);
 	}
 
 	/* Send request to signal the number of bytes written */
-	gb_uart_receive_credits(cport, sys_le16_to_cpu(req_data->size));
+	gb_uart_receive_credits(cport, size);
 	gb_message_dealloc(req);
 }
 
