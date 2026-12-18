@@ -262,7 +262,13 @@ static void gb_handle_msg(struct gb_message *msg)
 		svc_module_removed_response_handler(msg);
 		break;
 	default:
-		LOG_WRN("Handling SVC operation Type %X not supported yet", msg->header.type);
+		if (gb_message_is_response(msg)) {
+			LOG_WRN("Unexpected SVC response Type %X", msg->header.type);
+		} else {
+			LOG_WRN("Handling SVC operation Type %X not supported yet",
+				msg->header.type);
+			svc_response_helper(msg, NULL, 0, GB_OP_INVALID);
+		}
 	}
 }
 
