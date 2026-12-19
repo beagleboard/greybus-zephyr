@@ -4,5 +4,6 @@
 * Using Greybus Peripherals
 ** xref:gpio.adoc[]
 ** xref:i2c.adoc[]
+** xref:spi.adoc[]
 
 * xref:additional-resources.adoc[]
