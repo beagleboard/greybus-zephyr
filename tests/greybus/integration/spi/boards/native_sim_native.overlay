@@ -4,12 +4,34 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+&spi0 {
+	/* The SPI emul controller expects every enabled child to have an
+	 * instantiated device, so these metadata-only nodes stay disabled.
+	 */
+	test_spi_dev: test-spi-device@0 {
+		compatible = "zephyr,greybus-spi-test-device";
+		status = "disabled";
+		reg = <0>;
+		spi-max-frequency = <4000000>;
+		spi-cpol;
+	};
+
+	test_spi_nor: test-spi-nor@1 {
+		compatible = "jedec,spi-nor";
+		status = "disabled";
+		reg = <1>;
+		spi-max-frequency = <8000000>;
+		spi-cpha;
+	};
+};
+
 / {
 	zephyr,greybus {
 		gbbundle1 {
 			status = "okay";
 			compatible = "zephyr,greybus-bundle-bridged-phy";
 			spi-controllers = <&spi0>;
+			spi-devices = <&test_spi_dev &test_spi_nor>;
 		};
 	};
 };

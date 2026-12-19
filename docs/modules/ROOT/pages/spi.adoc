@@ -1,0 +1,83 @@
+= SPI via Greybus
+
+The Greybus SPI protocol lets a Linux host use SPI devices attached to a
+remote Zephyr node. The devices exposed to the host are described in the
+node's devicetree.
+
+== Exposing SPI devices
+
+List the SPI controllers in the `spi-controllers` property of a bridged-PHY
+bundle and list the devices to expose in `spi-devices`. Each device is an
+ordinary SPI device node under its controller:
+
+[source,dts]
+----
+&spi0 {
+	flash: flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <8000000>;
+		spi-cpol;
+		spi-cpha;
+	};
+
+	sensor: sensor@1 {
+		compatible = "vnd,sensor";
+		reg = <1>;
+		spi-max-frequency = <4000000>;
+	};
+};
+
+/ {
+	zephyr,greybus {
+		gbbundle1 {
+			status = "okay";
+			compatible = "zephyr,greybus-bundle-bridged-phy";
+			spi-controllers = <&spi0>;
+			spi-devices = <&flash &sensor>;
+		};
+	};
+};
+----
+
+The `spi-devices` property is optional. Devices that are not listed are not
+exposed to the Greybus host, so a device used by the board itself can remain
+private. For example, a flash chip used for local firmware storage can be
+left out of `spi-devices`. When `spi-devices` is present, every controller in
+`spi-controllers` should have at least one device listed, otherwise its
+Greybus SPI protocol has no chip selects to expose.
+
+Chip selects must be contiguous starting at 0 for each controller, otherwise
+the host's device setup fails for the missing chip select. The number of chip
+selects reported by the SPI master configuration operation is derived from
+the devices listed for that controller. If `spi-devices` is omitted, the
+controller exposes a single generic device on chip select 0 for backwards
+compatibility.
+
+== Device configuration
+
+The Greybus `DEVICE_CONFIG` operation returns the bus configuration of the
+selected device:
+
+* `mode` is derived from `spi-cpol`, `spi-cpha`, `spi-cs-high`, and
+  `spi-lsb-first`.
+* `max_speed_hz` is taken from `spi-max-frequency`.
+* `device_type` is `GB_SPI_SPI_NOR` when the device node has a
+  `jedec,spi-nor` compatible, and `GB_SPI_SPI_DEV` otherwise.
+
+The Linux host uses this information to create the matching SPI device
+(for example a `spi-nor` device for flash or a `spidev` device for a
+generic peripheral).
+
+== Transfers
+
+The Greybus `TRANSFER` operation validates the request before accessing the
+bus: the chip select must identify an exposed device, the transfer count and
+descriptor array must fit in the request payload, write data must fit in the
+payload after the descriptors, and the response size must fit in a Greybus
+message.
+
+Each transfer uses the exposed device's configuration as its base. The
+per-transfer `speed_hz` and `bits_per_word` fields override the device
+defaults when non-zero. The `GB_SPI_MODE_NO_CS`, `GB_SPI_MODE_3WIRE`,
+`GB_SPI_MODE_READY`, and `cs_change` features are not supported.
