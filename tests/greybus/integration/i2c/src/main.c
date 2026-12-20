@@ -115,3 +115,86 @@ ZTEST(greybus_i2c_tests, test_transfer)
 
 	gb_message_dealloc(resp.msg);
 }
+ZTEST(greybus_i2c_tests, test_functionality)
+{
+	struct gb_msg_with_cport resp;
+	struct gb_message *req = gb_message_request_alloc(0, GB_I2C_TYPE_FUNCTIONALITY, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert_true(gb_message_is_success(resp.msg), "Request failed");
+	zassert_equal(gb_message_type(resp.msg), GB_RESPONSE(GB_I2C_TYPE_FUNCTIONALITY),
+		      "Invalid response type");
+	zassert_equal(gb_message_payload_len(resp.msg),
+		      sizeof(struct gb_i2c_functionality_response), "Invalid response size");
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_i2c_tests, test_invalid_type)
+{
+	struct gb_msg_with_cport resp;
+	struct gb_message *req = gb_message_request_alloc(0, 0x7f, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected GB_OP_INVALID");
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_i2c_tests, test_short_transfer_payload)
+{
+	struct gb_msg_with_cport resp;
+	struct gb_message *req = gb_message_request_alloc(0, GB_I2C_TYPE_TRANSFER, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected GB_OP_INVALID");
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_i2c_tests, test_transfer_no_req_leak)
+{
+	int i, ret;
+	struct gb_msg_with_cport resp;
+	struct gb_i2c_transfer_request *req_data;
+
+	ret = i2c_emul_register(dev, &i2c_dev_2);
+	if (ret == -EALREADY) {
+		ret = 0;
+	}
+	zassert_equal(ret, 0, "Failed to register i2c_dev_2");
+
+	for (i = 0; i < 40; i++) {
+		struct gb_message *req = gb_message_request_alloc(
+			sizeof(*req_data) + sizeof(struct gb_i2c_transfer_op), GB_I2C_TYPE_TRANSFER,
+			false);
+
+		zassert_not_null(req, "Failed to allocate request on iteration %d", i);
+		req_data = (struct gb_i2c_transfer_request *)req->payload;
+		req_data->op_count = 1;
+		req_data->ops[0].addr = 0x02;
+		req_data->ops[0].size = 1;
+		req_data->ops[0].flags = GB_I2C_M_RD;
+
+		greybus_rx_handler(1, req);
+		resp = gb_transport_get_message();
+
+		zassert_true(gb_message_is_success(resp.msg), "Transfer failed on iter %d", i);
+		gb_message_dealloc(resp.msg);
+	}
+}
