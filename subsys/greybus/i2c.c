@@ -61,19 +61,39 @@ static void gb_i2c_protocol_transfer(uint16_t cport, struct gb_message *req,
 	const struct gb_i2c_transfer_request *req_data =
 		(const struct gb_i2c_transfer_request *)req->payload;
 	struct gb_message *resp;
-	size_t i, resp_size = 0;
+	size_t i, resp_size = 0, payload_len, expected_len, write_size = 0;
 	uint16_t op_size, addr, op_count;
 	int ret;
 
+	payload_len = gb_message_payload_len(req);
+	if (payload_len < sizeof(*req_data)) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
 	op_count = sys_le16_to_cpu(req_data->op_count);
-	write_data = (const uint8_t *)&req_data->ops[op_count];
+	expected_len = sizeof(*req_data) + (size_t)op_count * sizeof(struct gb_i2c_transfer_op);
+	if (payload_len < expected_len) {
+		LOG_ERR("dropping short i2c ops array");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
 
 	for (i = 0; i < op_count; i++) {
 		desc = &req_data->ops[i];
+		op_size = sys_le16_to_cpu(desc->size);
 		if (desc->flags & GB_I2C_M_RD) {
-			resp_size += sys_le16_to_cpu(desc->size);
+			resp_size += op_size;
+		} else {
+			write_size += op_size;
 		}
 	}
+
+	if (payload_len < expected_len + write_size) {
+		LOG_ERR("dropping short i2c write payload");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
+	write_data = (const uint8_t *)&req_data->ops[op_count];
 
 	resp = gb_message_alloc(resp_size, GB_RESPONSE(req->header.type), req->header.operation_id,
 				GB_OP_SUCCESS);
@@ -89,7 +109,7 @@ static void gb_i2c_protocol_transfer(uint16_t cport, struct gb_message *req,
 		addr = sys_le16_to_cpu(desc->addr);
 
 		if (desc->flags & GB_I2C_M_RD) {
-			ret = i2c_read(dev, read_data, op_size, desc->addr);
+			ret = i2c_read(dev, read_data, op_size, addr);
 			if (ret < 0) {
 				LOG_ERR("Failed to read i2c data");
 				ret = gb_errno_to_op_result(ret);
@@ -97,7 +117,7 @@ static void gb_i2c_protocol_transfer(uint16_t cport, struct gb_message *req,
 			}
 			read_data += op_size;
 		} else {
-			ret = i2c_write(dev, write_data, op_size, desc->addr);
+			ret = i2c_write(dev, write_data, op_size, addr);
 			if (ret < 0) {
 				LOG_ERR("Failed to write i2c data");
 				ret = gb_errno_to_op_result(ret);
@@ -108,7 +128,9 @@ static void gb_i2c_protocol_transfer(uint16_t cport, struct gb_message *req,
 	}
 
 	gb_transport_message_send(resp, cport);
-	return gb_message_dealloc(resp);
+	gb_message_dealloc(resp);
+	gb_message_dealloc(req);
+	return;
 
 free_msg:
 	gb_message_dealloc(resp);
