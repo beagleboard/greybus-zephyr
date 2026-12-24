@@ -12,6 +12,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/spi.h>
 #include <zephyr/drivers/spi_emul.h>
+#include <stdint.h>
 
 #define OP_COUNT     3
 #define TRANSFER_BUF 128
@@ -130,6 +131,90 @@ ZTEST(greybus_spi_tests, test_transfer)
 		zassert_equal(resp.msg->payload[i], i, "Unexpected data");
 		zassert_equal(resp.msg->payload[TRANSFER_BUF + i], i, "Unexpected data");
 	}
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_spi_tests, test_short_transfer_payload)
+{
+	struct gb_msg_with_cport resp;
+	struct gb_message *req = gb_message_request_alloc(0, GB_SPI_TYPE_TRANSFER, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected GB_OP_INVALID");
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_spi_tests, test_truncated_transfer_payload)
+{
+	struct gb_msg_with_cport resp;
+	struct gb_spi_transfer_request *req_data;
+	struct gb_message *req;
+
+	/* Count = 1, but no transfer descriptor follows the header */
+	req = gb_message_request_alloc(sizeof(*req_data), GB_SPI_TYPE_TRANSFER, false);
+	zassert_not_null(req, "Failed to allocate request");
+	memset(req->payload, 0, gb_message_payload_len(req));
+	req_data = (struct gb_spi_transfer_request *)req->payload;
+	req_data->count = sys_cpu_to_le16(1);
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID,
+		      "Expected GB_OP_INVALID for short transfers array");
+	gb_message_dealloc(resp.msg);
+
+	/* Write descriptor claims 8 bytes, payload only carries 4 */
+	req = gb_message_request_alloc(sizeof(*req_data) + sizeof(struct gb_spi_transfer) + 4,
+				       GB_SPI_TYPE_TRANSFER, false);
+	zassert_not_null(req, "Failed to allocate request");
+	memset(req->payload, 0, gb_message_payload_len(req));
+	req_data = (struct gb_spi_transfer_request *)req->payload;
+	req_data->count = sys_cpu_to_le16(1);
+	req_data->transfers[0].len = sys_cpu_to_le32(8);
+	req_data->transfers[0].xfer_flags = GB_SPI_XFER_WRITE;
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID,
+		      "Expected GB_OP_INVALID for short write payload");
+	gb_message_dealloc(resp.msg);
+
+	/* Overflow probe: huge write length must be rejected cleanly */
+	req = gb_message_request_alloc(sizeof(*req_data) + sizeof(struct gb_spi_transfer),
+				       GB_SPI_TYPE_TRANSFER, false);
+	zassert_not_null(req, "Failed to allocate request");
+	memset(req->payload, 0, gb_message_payload_len(req));
+	req_data = (struct gb_spi_transfer_request *)req->payload;
+	req_data->count = sys_cpu_to_le16(1);
+	req_data->transfers[0].len = sys_cpu_to_le32(UINT32_MAX);
+	req_data->transfers[0].xfer_flags = GB_SPI_XFER_WRITE;
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID,
+		      "Expected GB_OP_INVALID for overflowing write length");
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_spi_tests, test_invalid_type)
+{
+	struct gb_msg_with_cport resp;
+	struct gb_message *req = gb_message_request_alloc(0, 0x7f, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected GB_OP_INVALID");
 
 	gb_message_dealloc(resp.msg);
 }
