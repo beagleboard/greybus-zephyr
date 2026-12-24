@@ -182,7 +182,8 @@ static void gb_spi_protocol_transfer(uint16_t cport, struct gb_message *req,
 	for (i = 0; i < req_data->count; ++i) {
 		desc = &req_data->transfers[i];
 		conf.frequency = desc->speed_hz;
-		conf.operation |= SPI_WORD_SET(desc->bits_per_word);
+		conf.operation =
+			(conf.operation & ~SPI_WORD_SIZE_MASK) | SPI_WORD_SET(desc->bits_per_word);
 
 		if (desc->cs_change) {
 			LOG_ERR("cs_change not supported");
