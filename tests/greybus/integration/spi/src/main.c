@@ -18,6 +18,8 @@
 #define TRANSFER_BUF 128
 
 static const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(spi0));
+static uint8_t observed_word_sizes[4];
+static size_t observed_count;
 
 struct gb_msg_with_cport gb_transport_get_message(void);
 
@@ -26,6 +28,9 @@ static int spi_emul_io(const struct emul *target, const struct spi_config *confi
 {
 	uint8_t *buf;
 	size_t i, j;
+	if (observed_count < ARRAY_SIZE(observed_word_sizes)) {
+		observed_word_sizes[observed_count++] = SPI_WORD_SIZE_GET(config->operation);
+	}
 
 	if (tx_bufs) {
 		for (i = 0; i < tx_bufs->count; i++) {
@@ -85,6 +90,9 @@ ZTEST(greybus_spi_tests, test_transfer)
 		GB_SPI_TYPE_TRANSFER, false);
 
 	ret = spi_emul_register(dev, &spi_emul);
+	if (ret == -EALREADY) {
+		ret = 0;
+	}
 	zassert_equal(ret, 0, "Failed to register spi device");
 
 	memset(req->payload, 0, gb_message_payload_len(req));
@@ -215,6 +223,56 @@ ZTEST(greybus_spi_tests, test_invalid_type)
 
 	zassert_equal(resp.cport, 1, "Invalid cport");
 	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected GB_OP_INVALID");
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_spi_tests, test_transfer_word_size_reset)
+{
+	int ret;
+	uint8_t *write_data;
+	struct gb_msg_with_cport resp;
+	struct gb_spi_transfer_request *req_data;
+	struct gb_message *req;
+
+	ret = spi_emul_register(dev, &spi_emul);
+	if (ret == -EALREADY) {
+		ret = 0;
+	}
+	zassert_equal(ret, 0, "Failed to register spi device");
+
+	observed_count = 0;
+	memset(observed_word_sizes, 0, sizeof(observed_word_sizes));
+
+	req = gb_message_request_alloc(sizeof(*req_data) + 2 * sizeof(struct gb_spi_transfer) + 2,
+				       GB_SPI_TYPE_TRANSFER, false);
+	zassert_not_null(req, "Failed to allocate request");
+	memset(req->payload, 0, gb_message_payload_len(req));
+
+	req_data = (struct gb_spi_transfer_request *)req->payload;
+	req_data->count = sys_cpu_to_le16(2);
+
+	req_data->transfers[0].speed_hz = 10000;
+	req_data->transfers[0].len = sys_cpu_to_le32(2);
+	req_data->transfers[0].bits_per_word = 8;
+	req_data->transfers[0].xfer_flags = GB_SPI_XFER_WRITE;
+
+	req_data->transfers[1].speed_hz = 10000;
+	req_data->transfers[1].len = sys_cpu_to_le32(2);
+	req_data->transfers[1].bits_per_word = 16;
+	req_data->transfers[1].xfer_flags = GB_SPI_XFER_READ;
+
+	write_data = (uint8_t *)&req_data->transfers[2];
+	write_data[0] = 0;
+	write_data[1] = 1;
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_true(gb_message_is_success(resp.msg), "Request failed");
+	zassert_equal(observed_count, 2, "Expected 2 SPI transfers");
+	zassert_equal(observed_word_sizes[0], 8, "First transfer word size mismatch");
+	zassert_equal(observed_word_sizes[1], 16, "Second transfer word size mismatch");
 
 	gb_message_dealloc(resp.msg);
 }
