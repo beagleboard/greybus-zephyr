@@ -33,6 +33,7 @@
 #include <zephyr/logging/log.h>
 #include "greybus_spi.h"
 #include "greybus_internal.h"
+#include <stdint.h>
 
 LOG_MODULE_REGISTER(greybus_spi, CONFIG_GREYBUS_LOG_LEVEL);
 
@@ -102,10 +103,11 @@ static void gb_spi_protocol_transfer(uint16_t cport, struct gb_message *req,
 	struct gb_spi_transfer_request *req_data = (struct gb_spi_transfer_request *)req->payload;
 	struct gb_spi_transfer *desc;
 	struct spi_config conf = {0};
-	size_t i, resp_pos = 0, resp_size = 0;
+	size_t i, resp_pos = 0, resp_size = 0, write_size = 0;
+	size_t payload_len, expected_len;
 	struct gb_message *resp;
 	struct spi_buf tx_buf, rx_buf;
-	uint8_t *trans_data = req->payload + 4 + (13 * req_data->count);
+	uint8_t *trans_data;
 	const struct spi_buf_set tx_buf_set = {
 		.buffers = &tx_buf,
 		.count = 1,
@@ -115,6 +117,40 @@ static void gb_spi_protocol_transfer(uint16_t cport, struct gb_message *req,
 		.count = 1,
 	};
 
+	payload_len = gb_message_payload_len(req);
+	if (payload_len < sizeof(*req_data)) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
+	if (req_data->count > (payload_len - sizeof(*req_data)) / sizeof(struct gb_spi_transfer)) {
+		LOG_ERR("dropping short spi transfers array");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+	expected_len = sizeof(*req_data) + (size_t)req_data->count * sizeof(struct gb_spi_transfer);
+
+	/* Calculate response and validate write sizes */
+	for (i = 0; i < req_data->count; ++i) {
+		desc = &req_data->transfers[i];
+		if (desc->xfer_flags & GB_SPI_XFER_READ) {
+			if (desc->len > SIZE_MAX - resp_size) {
+				LOG_ERR("spi read size overflow");
+				return gb_transport_message_empty_response_send(req, GB_OP_INVALID,
+										cport);
+			}
+			resp_size += desc->len;
+		}
+		if (desc->xfer_flags & GB_SPI_XFER_WRITE) {
+			if (desc->len > payload_len - expected_len - write_size) {
+				LOG_ERR("dropping short spi write payload");
+				return gb_transport_message_empty_response_send(req, GB_OP_INVALID,
+										cport);
+			}
+			write_size += desc->len;
+		}
+	}
+
+	trans_data = (uint8_t *)&req_data->transfers[req_data->count];
 	if (req_data->mode & (GB_SPI_MODE_NO_CS | GB_SPI_MODE_3WIRE | GB_SPI_MODE_READY)) {
 		LOG_ERR("SPI Mode %u is not supported", req_data->mode);
 		return gb_transport_message_empty_response_send(req, GB_OP_INTERNAL, cport);
@@ -137,16 +173,12 @@ static void gb_spi_protocol_transfer(uint16_t cport, struct gb_message *req,
 		conf.operation |= SPI_MODE_LOOP;
 	}
 
-	/* Calculate the response size */
-	for (i = 0; i < req_data->count; ++i) {
-		desc = &req_data->transfers[i];
-		if (desc->xfer_flags & GB_SPI_XFER_READ) {
-			resp_size += desc->len;
-		}
-	}
-
 	resp = gb_message_alloc(resp_size, GB_RESPONSE(GB_SPI_TYPE_TRANSFER),
 				req->header.operation_id, GB_OP_SUCCESS);
+	if (!resp) {
+		LOG_ERR("Failed to allocate response");
+		return gb_transport_message_empty_response_send(req, GB_OP_NO_MEMORY, cport);
+	}
 	for (i = 0; i < req_data->count; ++i) {
 		desc = &req_data->transfers[i];
 		conf.frequency = desc->speed_hz;
