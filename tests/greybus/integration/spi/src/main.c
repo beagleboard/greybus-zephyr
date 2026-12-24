@@ -276,3 +276,46 @@ ZTEST(greybus_spi_tests, test_transfer_word_size_reset)
 
 	gb_message_dealloc(resp.msg);
 }
+ZTEST(greybus_spi_tests, test_device_config)
+{
+	const struct gb_spi_device_config_response *resp_data;
+	struct gb_msg_with_cport resp;
+	struct gb_spi_device_config_request *req_data;
+	struct gb_message *req =
+		gb_message_request_alloc(sizeof(*req_data), GB_SPI_TYPE_DEVICE_CONFIG, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+	req_data = (struct gb_spi_device_config_request *)req->payload;
+	req_data->chip_select = 0;
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert_equal(gb_message_type(resp.msg), GB_RESPONSE(GB_SPI_TYPE_DEVICE_CONFIG),
+		      "Invalid response type");
+	zassert_true(gb_message_is_success(resp.msg), "Request failed");
+	zassert_equal(gb_message_payload_len(resp.msg),
+		      sizeof(struct gb_spi_device_config_response), "Invalid response size");
+
+	resp_data = (const struct gb_spi_device_config_response *)resp.msg->payload;
+	zassert_equal(resp_data->name[sizeof(resp_data->name) - 1], '\0',
+		      "Device name not null-terminated");
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_spi_tests, test_short_device_config_payload)
+{
+	struct gb_msg_with_cport resp;
+	struct gb_message *req = gb_message_request_alloc(0, GB_SPI_TYPE_DEVICE_CONFIG, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected GB_OP_INVALID");
+
+	gb_message_dealloc(resp.msg);
+}
