@@ -105,7 +105,7 @@ ZTEST(greybus_spi_tests, test_transfer)
 	write_data = (uint8_t *)&req_data->transfers[OP_COUNT];
 
 	/* Op 1 */
-	req_data->transfers[0].speed_hz = 10000;
+	req_data->transfers[0].speed_hz = sys_cpu_to_le32(10000);
 	req_data->transfers[0].len = sys_cpu_to_le32(TRANSFER_BUF);
 	req_data->transfers[0].xfer_flags = GB_SPI_XFER_WRITE;
 	for (i = 0; i < TRANSFER_BUF; i++) {
@@ -113,12 +113,12 @@ ZTEST(greybus_spi_tests, test_transfer)
 	}
 
 	/* Op 2 */
-	req_data->transfers[1].speed_hz = 10000;
+	req_data->transfers[1].speed_hz = sys_cpu_to_le32(10000);
 	req_data->transfers[1].len = sys_cpu_to_le32(TRANSFER_BUF);
 	req_data->transfers[1].xfer_flags = GB_SPI_XFER_READ;
 
 	/* Op 3 Read + Write */
-	req_data->transfers[2].speed_hz = 10000;
+	req_data->transfers[2].speed_hz = sys_cpu_to_le32(10000);
 	req_data->transfers[2].len = sys_cpu_to_le32(TRANSFER_BUF);
 	req_data->transfers[2].xfer_flags = (GB_SPI_XFER_READ | GB_SPI_XFER_WRITE);
 	for (i = 0; i < TRANSFER_BUF; i++) {
@@ -274,5 +274,30 @@ ZTEST(greybus_spi_tests, test_transfer_word_size_reset)
 	zassert_equal(observed_word_sizes[0], 8, "First transfer word size mismatch");
 	zassert_equal(observed_word_sizes[1], 16, "Second transfer word size mismatch");
 
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_spi_tests, test_master_config)
+{
+	const struct gb_spi_master_config_response *resp_data;
+	struct gb_msg_with_cport resp;
+	struct gb_message *req = gb_message_request_alloc(0, GB_SPI_TYPE_MASTER_CONFIG, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert_equal(gb_message_type(resp.msg), GB_RESPONSE(GB_SPI_TYPE_MASTER_CONFIG),
+		      "Invalid response type");
+	zassert_true(gb_message_is_success(resp.msg), "Request failed");
+	zassert_equal(gb_message_payload_len(resp.msg),
+		      sizeof(struct gb_spi_master_config_response), "Invalid response size");
+
+	resp_data = (const struct gb_spi_master_config_response *)resp.msg->payload;
+	zassert_equal(sys_le32_to_cpu(resp_data->min_speed_hz), 738, "Unexpected min_speed_hz");
+	zassert_equal(sys_le32_to_cpu(resp_data->max_speed_hz), 24000000,
+		      "Unexpected max_speed_hz");
 	gb_message_dealloc(resp.msg);
 }
