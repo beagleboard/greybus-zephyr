@@ -276,3 +276,85 @@ ZTEST(greybus_spi_tests, test_transfer_word_size_reset)
 
 	gb_message_dealloc(resp.msg);
 }
+
+ZTEST(greybus_spi_tests, test_device_config_short_request)
+{
+	struct gb_msg_with_cport resp;
+	struct gb_message *req = gb_message_request_alloc(0, GB_SPI_TYPE_DEVICE_CONFIG, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected invalid result");
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_spi_tests, test_transfer_invalid_count)
+{
+	struct gb_spi_transfer_request *req_data;
+	struct gb_msg_with_cport resp;
+	struct gb_message *req =
+		gb_message_request_alloc(sizeof(*req_data), GB_SPI_TYPE_TRANSFER, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+	memset(req->payload, 0, gb_message_payload_len(req));
+
+	req_data = (struct gb_spi_transfer_request *)req->payload;
+	req_data->count = 0;
+	req_data->chip_select = 0;
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected invalid result");
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_spi_tests, test_transfer_truncated_payload)
+{
+	struct gb_spi_transfer_request *req_data;
+	struct gb_msg_with_cport resp;
+	struct gb_message *req = gb_message_request_alloc(
+		sizeof(*req_data) + sizeof(struct gb_spi_transfer), GB_SPI_TYPE_TRANSFER, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+	memset(req->payload, 0, gb_message_payload_len(req));
+
+	req_data = (struct gb_spi_transfer_request *)req->payload;
+	req_data->count = sys_cpu_to_le16(1);
+	req_data->chip_select = 0;
+	req_data->transfers[0].len = sys_cpu_to_le32(16);
+	req_data->transfers[0].xfer_flags = GB_SPI_XFER_WRITE;
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected invalid result");
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_spi_tests, test_transfer_invalid_header_size)
+{
+	const struct gb_spi_device_config_request req_data = {
+		.chip_select = 0,
+	};
+	struct gb_msg_with_cport resp;
+	struct gb_message *req = gb_message_request_alloc_with_payload(
+		&req_data, sizeof(req_data), GB_SPI_TYPE_DEVICE_CONFIG, false);
+
+	zassert_not_null(req, "Failed to allocate request");
+
+	req->header.size = 0;
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected invalid result");
+
+	gb_message_dealloc(resp.msg);
+}
