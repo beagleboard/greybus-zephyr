@@ -38,20 +38,72 @@
 LOG_MODULE_REGISTER(greybus_spi, CONFIG_GREYBUS_LOG_LEVEL);
 
 /**
+ * @brief Find the DT-described device exposed on a chip select of this controller.
+ */
+static const struct gb_spi_device_data *gb_spi_find_device(const struct gb_spi_driver_data *data,
+							   uint8_t chip_select)
+{
+	size_t i;
+
+	for (i = 0; i < data->device_num; i++) {
+		if (data->devices[i].controller != data->dev) {
+			continue;
+		}
+
+		if (data->devices[i].chip_select == chip_select) {
+			return &data->devices[i];
+		}
+	}
+
+	return NULL;
+}
+
+/**
+ * @brief Number of chip selects exposed by this controller.
+ *
+ * Devices are assumed to occupy chip selects 0..n-1, matching the Greybus
+ * protocol (and Linux SPI) model. With no DT-described devices, preserve the
+ * legacy single generic device.
+ */
+static uint8_t gb_spi_num_chipselect(const struct gb_spi_driver_data *data)
+{
+	uint16_t num = 0;
+	size_t i;
+
+	for (i = 0; i < data->device_num; i++) {
+		if (data->devices[i].controller != data->dev) {
+			continue;
+		}
+
+		if (data->devices[i].chip_select + 1U > num) {
+			num = data->devices[i].chip_select + 1U;
+		}
+	}
+
+	if (num == 0) {
+		/* No DT-described devices at all: preserve the legacy single
+		 * generic device. If the bundle does describe devices but none
+		 * belong to this controller, expose no chip selects.
+		 */
+		return data->device_num == 0 ? 1 : 0;
+	}
+
+	return num > UINT8_MAX ? UINT8_MAX : num;
+}
+
+/**
  * @brief Returns a set of configuration parameters related to SPI master.
  */
 static void gb_spi_protocol_master_config(uint16_t cport, struct gb_message *req,
 					  const struct gb_spi_driver_data *data)
 {
-	ARG_UNUSED(data);
-
 	/* TODO: Zephyr should provide API to get these details */
 	const struct gb_spi_master_config_response resp_data = {
 		.min_speed_hz = 738,
 		.max_speed_hz = 24000000,
 		.mode = 0,
 		.flags = 0,
-		.num_chipselect = 1,
+		.num_chipselect = gb_spi_num_chipselect(data),
 	};
 
 	gb_transport_message_response_success_send(req, &resp_data, sizeof(resp_data), cport);
@@ -60,7 +112,7 @@ static void gb_spi_protocol_master_config(uint16_t cport, struct gb_message *req
 /**
  * @brief Get configuration parameters from chip
  *
- * Returns a set of configuration parameters taht related to SPI device is
+ * Returns a set of configuration parameters that related to SPI device is
  * selected.
  */
 static void gb_spi_protocol_device_config(uint16_t cport, struct gb_message *req,
@@ -68,28 +120,29 @@ static void gb_spi_protocol_device_config(uint16_t cport, struct gb_message *req
 {
 	const struct gb_spi_device_config_request *req_data =
 		(const struct gb_spi_device_config_request *)req->payload;
-	struct gb_spi_device_config_response dev_data;
-	size_t i;
+	const struct gb_spi_device_data *dev;
+	struct gb_spi_device_config_response resp_data = {0};
 
-	strncpy(dev_data.name, data->dev->name, sizeof(dev_data.name));
-
-	for (i = 0; i < data->device_num; i++) {
-		if (data->device_num == req_data->chip_select) {
-			return gb_transport_message_response_success_send(
-				req, &data->devices[req_data->chip_select].data, sizeof(dev_data),
-				cport);
-		}
+	dev = gb_spi_find_device(data, req_data->chip_select);
+	if (dev != NULL) {
+		resp_data.mode = sys_cpu_to_le16(dev->mode);
+		resp_data.max_speed_hz = sys_cpu_to_le32(dev->config.frequency);
+		resp_data.bits_per_word = dev->bits_per_word;
+		resp_data.device_type = dev->device_type;
+		strncpy(resp_data.name, dev->name, sizeof(resp_data.name) - 1);
+	} else if (data->device_num == 0 && req_data->chip_select == 0) {
+		/* No SPI devices described in DT: preserve the generic spidev
+		 * behaviour for chip select 0.
+		 */
+		strncpy(resp_data.name, data->dev->name, sizeof(resp_data.name) - 1);
+		resp_data.max_speed_hz = sys_cpu_to_le32(24000000);
+		resp_data.device_type = GB_SPI_SPI_DEV;
+	} else {
+		gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+		return;
 	}
 
-	/* Use normal spi dev device
-	 * TODO: Need to be the same as master config
-	 */
-	dev_data.max_speed_hz = 24000000;
-	dev_data.mode = 0;
-	dev_data.bits_per_word = 0;
-	dev_data.device_type = GB_SPI_SPI_DEV;
-
-	gb_transport_message_response_success_send(req, &dev_data, sizeof(dev_data), cport);
+	gb_transport_message_response_success_send(req, &resp_data, sizeof(resp_data), cport);
 }
 
 /**
@@ -102,7 +155,10 @@ static void gb_spi_protocol_transfer(uint16_t cport, struct gb_message *req,
 	int ret;
 	struct gb_spi_transfer_request *req_data = (struct gb_spi_transfer_request *)req->payload;
 	struct gb_spi_transfer *desc;
+	const struct gb_spi_device_data *dev;
 	struct spi_config conf = {0};
+	spi_operation_t base_op;
+	uint32_t default_speed_hz = 24000000;
 	size_t i, resp_pos = 0, resp_size = 0, write_size = 0;
 	size_t payload_len, expected_len;
 	struct gb_message *resp;
@@ -128,6 +184,12 @@ static void gb_spi_protocol_transfer(uint16_t cport, struct gb_message *req,
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
 	expected_len = sizeof(*req_data) + (size_t)req_data->count * sizeof(struct gb_spi_transfer);
+
+	dev = gb_spi_find_device(data, req_data->chip_select);
+	if (dev == NULL && (data->device_num > 0 || req_data->chip_select != 0)) {
+		LOG_ERR("SPI chip select %u is not exposed", req_data->chip_select);
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
 
 	/* Calculate response and validate write sizes */
 	for (i = 0; i < req_data->count; ++i) {
@@ -156,7 +218,12 @@ static void gb_spi_protocol_transfer(uint16_t cport, struct gb_message *req,
 		return gb_transport_message_empty_response_send(req, GB_OP_INTERNAL, cport);
 	}
 
-	conf.peripheral = req_data->chip_select;
+	if (dev != NULL) {
+		conf = dev->config;
+		default_speed_hz = dev->config.frequency;
+	} else {
+		conf.peripheral = req_data->chip_select;
+	}
 	if (req_data->mode & GB_SPI_MODE_CPHA) {
 		conf.operation |= SPI_MODE_CPHA;
 	}
@@ -172,6 +239,7 @@ static void gb_spi_protocol_transfer(uint16_t cport, struct gb_message *req,
 	if (req_data->mode & GB_SPI_MODE_LOOP) {
 		conf.operation |= SPI_MODE_LOOP;
 	}
+	base_op = conf.operation;
 
 	resp = gb_message_alloc(resp_size, GB_RESPONSE(GB_SPI_TYPE_TRANSFER),
 				req->header.operation_id, GB_OP_SUCCESS);
@@ -181,14 +249,22 @@ static void gb_spi_protocol_transfer(uint16_t cport, struct gb_message *req,
 	}
 	for (i = 0; i < req_data->count; ++i) {
 		desc = &req_data->transfers[i];
-		conf.frequency = desc->speed_hz;
-		conf.operation =
-			(conf.operation & ~SPI_WORD_SIZE_MASK) | SPI_WORD_SET(desc->bits_per_word);
 
 		if (desc->cs_change) {
 			LOG_ERR("cs_change not supported");
 			gb_transport_message_empty_response_send(req, GB_OP_INTERNAL, cport);
 			goto free_resp;
+		}
+
+		conf.frequency = desc->speed_hz != 0 ? desc->speed_hz : default_speed_hz;
+		if (desc->bits_per_word != 0) {
+			conf.operation = (base_op & ~SPI_WORD_SIZE_MASK) |
+					 SPI_WORD_SET(desc->bits_per_word);
+		} else if (dev != NULL && dev->bits_per_word != 0) {
+			conf.operation = (base_op & ~SPI_WORD_SIZE_MASK) |
+					 SPI_WORD_SET(dev->bits_per_word);
+		} else {
+			conf.operation = base_op;
 		}
 
 		if ((desc->xfer_flags & GB_SPI_XFER_READ) &&
