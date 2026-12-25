@@ -8,13 +8,19 @@
 #define _GREYBUS_SPI_H_
 
 #include <stdint.h>
+#include <zephyr/drivers/spi.h>
 #include <greybus/greybus_protocols.h>
 
 extern const struct gb_driver gb_spi_driver;
 
 struct gb_spi_device_data {
-	struct gb_spi_device_config_response data;
-	uint8_t id;
+	const struct device *controller;
+	struct spi_config config;
+	const char *name;
+	uint8_t chip_select;
+	uint8_t device_type;
+	uint8_t bits_per_word;
+	uint16_t mode;
 };
 
 struct gb_spi_driver_data {

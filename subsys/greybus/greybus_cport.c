@@ -6,6 +6,7 @@
 #include "greybus_cport.h"
 #include "greybus-utils/manifest.h"
 #include "greybus-manifest.h"
+#include <zephyr/drivers/spi.h>
 #include <zephyr/logging/log.h>
 #include "greybus_gpio.h"
 #include "greybus_lights.h"
@@ -56,11 +57,42 @@ enum {
 		.channel_num = DT_PROP_OR(DT_PHANDLE_BY_IDX(_node_id, _prop, _idx), channels, 1),  \
 	};
 
+#define GB_SPI_DEVICE_TYPE(_node_id)                                                               \
+	COND_CODE_1(DT_NODE_HAS_COMPAT(_node_id, jedec_spi_nor), (GB_SPI_SPI_NOR), (GB_SPI_SPI_DEV))
+
+#define GB_SPI_DEVICE_MODE(_node_id)                                                               \
+	(COND_CODE_1(DT_PROP_OR(_node_id, spi_cpha, 0), (GB_SPI_MODE_CPHA), (0)) |                 \
+	 COND_CODE_1(DT_PROP_OR(_node_id, spi_cpol, 0), (GB_SPI_MODE_CPOL), (0)) |                 \
+	 COND_CODE_1(DT_PROP_OR(_node_id, spi_cs_high, 0), (GB_SPI_MODE_CS_HIGH), (0)) |           \
+	 COND_CODE_1(DT_PROP_OR(_node_id, spi_lsb_first, 0), (GB_SPI_MODE_LSB_FIRST), (0)))
+
+#define GB_SPI_DEVICE_DATA(_node_id, _prop, _idx)                                                  \
+	{                                                                                          \
+		.controller = DEVICE_DT_GET(DT_BUS(DT_PHANDLE_BY_IDX(_node_id, _prop, _idx))),     \
+		.config = SPI_CONFIG_DT(DT_PHANDLE_BY_IDX(_node_id, _prop, _idx), 0),              \
+		.name = DT_NODE_FULL_NAME(DT_PHANDLE_BY_IDX(_node_id, _prop, _idx)),               \
+		.chip_select = DT_REG_ADDR(DT_PHANDLE_BY_IDX(_node_id, _prop, _idx)),              \
+		.device_type = GB_SPI_DEVICE_TYPE(DT_PHANDLE_BY_IDX(_node_id, _prop, _idx)),       \
+		.bits_per_word = 0,                                                                \
+		.mode = GB_SPI_DEVICE_MODE(DT_PHANDLE_BY_IDX(_node_id, _prop, _idx)),              \
+	},
+
+#define GB_SPI_DEVICES(_node_id)                                                                   \
+	static const struct gb_spi_device_data gb_spi_devices_##_node_id[] __maybe_unused = {      \
+		DT_FOREACH_PROP_ELEM(_node_id, spi_devices, GB_SPI_DEVICE_DATA)};
+
+#define GB_SPI_DEVICES_PTR(_node_id)                                                               \
+	COND_CODE_1(DT_NODE_HAS_PROP(_node_id, spi_devices), (gb_spi_devices_##_node_id), (NULL))
+
+#define GB_SPI_DEVICE_NUM(_node_id)                                                                \
+	COND_CODE_1(DT_NODE_HAS_PROP(_node_id, spi_devices),                                       \
+		    (ARRAY_SIZE(gb_spi_devices_##_node_id)), (0))
+
 #define GB_SPI_PRIV_DATA(_node_id, _prop, _idx)                                                    \
 	static struct gb_spi_driver_data gb_spi_priv_data_##_idx = {                               \
 		.dev = DEVICE_DT_GET(DT_PHANDLE_BY_IDX(_node_id, _prop, _idx)),                    \
-		.devices = NULL,                                                                   \
-		.device_num = 0,                                                                   \
+		.devices = GB_SPI_DEVICES_PTR(_node_id),                                           \
+		.device_num = GB_SPI_DEVICE_NUM(_node_id),                                         \
 	};
 
 #define GB_CAMERA_PRIV_DATA(_node_id, _prop, _idx)                                                 \
@@ -102,6 +134,8 @@ static struct gb_audio_driver_data gb_audio_priv_data_##_node_id_##_idx = {     
 #define GB_BRIDGED_PHY_PRIV_DATA_HANDLER(_node_id)                                                 \
 	IF_ENABLED(GB_BRIDGED_PHY_CHECK(_node_id, gpio_controllers, CONFIG_GREYBUS_GPIO),          \
 		   (DT_FOREACH_PROP_ELEM(_node_id, gpio_controllers, GB_GPIO_PRIV_DATA)))          \
+	IF_ENABLED(GB_BRIDGED_PHY_CHECK(_node_id, spi_devices, CONFIG_GREYBUS_SPI),               \
+		   (GB_SPI_DEVICES(_node_id)))                                                     \
 	IF_ENABLED(GB_BRIDGED_PHY_CHECK(_node_id, spi_controllers, CONFIG_GREYBUS_SPI),            \
 		   (DT_FOREACH_PROP_ELEM(_node_id, spi_controllers, GB_SPI_PRIV_DATA)))            \
 	IF_ENABLED(GB_BRIDGED_PHY_CHECK(_node_id, pwm_controllers, CONFIG_GREYBUS_PWM),            \
