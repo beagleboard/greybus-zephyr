@@ -38,21 +38,39 @@
 LOG_MODULE_REGISTER(greybus_spi, CONFIG_GREYBUS_LOG_LEVEL);
 
 /**
+ * @brief Check that the request header is valid and that the payload is large
+ *        enough for the minimum expected request structure.
+ *
+ * @return true if valid, false otherwise.
+ */
+static bool gb_spi_payload_valid(const struct gb_message *req, size_t min_payload,
+				 size_t *payload_len)
+{
+	size_t msg_len = gb_hdr_message_len(&req->header);
+
+	if (msg_len < sizeof(struct gb_operation_msg_hdr)) {
+		return false;
+	}
+
+	*payload_len = msg_len - sizeof(struct gb_operation_msg_hdr);
+
+	return *payload_len >= min_payload;
+}
+
+/**
  * @brief Returns a set of configuration parameters related to SPI master.
  */
 static void gb_spi_protocol_master_config(uint16_t cport, struct gb_message *req,
 					  const struct gb_spi_driver_data *data)
 {
+	struct gb_spi_master_config_response resp_data = {0};
+
 	ARG_UNUSED(data);
 
 	/* TODO: Zephyr should provide API to get these details */
-	const struct gb_spi_master_config_response resp_data = {
-		.min_speed_hz = 738,
-		.max_speed_hz = 24000000,
-		.mode = 0,
-		.flags = 0,
-		.num_chipselect = 1,
-	};
+	resp_data.min_speed_hz = sys_cpu_to_le32(738);
+	resp_data.max_speed_hz = sys_cpu_to_le32(24000000);
+	resp_data.num_chipselect = 1;
 
 	gb_transport_message_response_success_send(req, &resp_data, sizeof(resp_data), cport);
 }
@@ -60,36 +78,92 @@ static void gb_spi_protocol_master_config(uint16_t cport, struct gb_message *req
 /**
  * @brief Get configuration parameters from chip
  *
- * Returns a set of configuration parameters taht related to SPI device is
+ * Returns a set of configuration parameters that related to SPI device is
  * selected.
  */
 static void gb_spi_protocol_device_config(uint16_t cport, struct gb_message *req,
 					  const struct gb_spi_driver_data *data)
 {
-	const struct gb_spi_device_config_request *req_data =
-		(const struct gb_spi_device_config_request *)req->payload;
-	struct gb_spi_device_config_response dev_data;
-	size_t i;
+	struct gb_spi_device_config_response resp_data = {0};
+	size_t payload_len;
 
-	strncpy(dev_data.name, data->dev->name, sizeof(dev_data.name));
-
-	for (i = 0; i < data->device_num; i++) {
-		if (data->device_num == req_data->chip_select) {
-			return gb_transport_message_response_success_send(
-				req, &data->devices[req_data->chip_select].data, sizeof(dev_data),
-				cport);
-		}
+	if (!gb_spi_payload_valid(req, sizeof(struct gb_spi_device_config_request),
+				  &payload_len)) {
+		gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+		return;
 	}
 
 	/* Use normal spi dev device
 	 * TODO: Need to be the same as master config
 	 */
-	dev_data.max_speed_hz = 24000000;
-	dev_data.mode = 0;
-	dev_data.bits_per_word = 0;
-	dev_data.device_type = GB_SPI_SPI_DEV;
+	strncpy(resp_data.name, data->dev->name, sizeof(resp_data.name) - 1);
+	resp_data.max_speed_hz = sys_cpu_to_le32(24000000);
+	resp_data.mode = 0;
+	resp_data.bits_per_word = 0;
+	resp_data.device_type = GB_SPI_SPI_DEV;
 
-	gb_transport_message_response_success_send(req, &dev_data, sizeof(dev_data), cport);
+	gb_transport_message_response_success_send(req, &resp_data, sizeof(resp_data), cport);
+}
+
+static int gb_spi_validate_transfer(const struct gb_spi_transfer_request *req_data, uint16_t count,
+				    size_t payload_len, size_t *hdr_len, size_t *tx_len,
+				    size_t *rx_len)
+{
+	size_t i;
+
+	if (count == 0 || payload_len < sizeof(*req_data)) {
+		return -EINVAL;
+	}
+
+	if ((payload_len - sizeof(*req_data)) / sizeof(struct gb_spi_transfer) < count) {
+		return -EINVAL;
+	}
+
+	*hdr_len = sizeof(*req_data) + count * sizeof(struct gb_spi_transfer);
+	*tx_len = 0;
+	*rx_len = 0;
+
+	for (i = 0; i < count; i++) {
+		const struct gb_spi_transfer *desc = &req_data->transfers[i];
+		uint32_t len = sys_le32_to_cpu(desc->len);
+		uint8_t flags = desc->xfer_flags;
+		uint8_t mask = GB_SPI_XFER_READ | GB_SPI_XFER_WRITE | GB_SPI_XFER_INPROGRESS;
+
+		if ((flags & (GB_SPI_XFER_READ | GB_SPI_XFER_WRITE)) == 0 || (flags & ~mask) != 0) {
+			return -EINVAL;
+		}
+
+		if (desc->bits_per_word > (SPI_WORD_SIZE_MASK >> SPI_WORD_SIZE_SHIFT)) {
+			return -EINVAL;
+		}
+
+		if (flags & GB_SPI_XFER_WRITE) {
+			if (len > SIZE_MAX - *tx_len) {
+				return -EINVAL;
+			}
+			*tx_len += len;
+		}
+
+		if (flags & GB_SPI_XFER_READ) {
+			if (len > SIZE_MAX - *rx_len) {
+				return -EINVAL;
+			}
+			*rx_len += len;
+		}
+	}
+
+	if (*tx_len > payload_len - *hdr_len) {
+		return -EINVAL;
+	}
+
+	/* Response payload is the concatenated read data. It must fit in the
+	 * message size field.
+	 */
+	if (*rx_len > UINT16_MAX - sizeof(struct gb_operation_msg_hdr)) {
+		return -EMSGSIZE;
+	}
+
+	return 0;
 }
 
 /**
@@ -99,61 +173,34 @@ static void gb_spi_protocol_device_config(uint16_t cport, struct gb_message *req
 static void gb_spi_protocol_transfer(uint16_t cport, struct gb_message *req,
 				     const struct gb_spi_driver_data *data)
 {
-	int ret;
-	struct gb_spi_transfer_request *req_data = (struct gb_spi_transfer_request *)req->payload;
-	struct gb_spi_transfer *desc;
-	struct spi_config conf = {0};
-	size_t i, resp_pos = 0, resp_size = 0, write_size = 0;
-	size_t payload_len, expected_len;
+	const struct gb_spi_transfer_request *req_data;
+	const uint8_t *tx_data;
 	struct gb_message *resp;
-	struct spi_buf tx_buf, rx_buf;
-	uint8_t *trans_data;
-	const struct spi_buf_set tx_buf_set = {
-		.buffers = &tx_buf,
-		.count = 1,
-	};
-	const struct spi_buf_set rx_buf_set = {
-		.buffers = &rx_buf,
-		.count = 1,
-	};
+	struct spi_config conf = {0};
+	spi_operation_t base_op;
+	uint32_t base_freq = 24000000;
+	size_t payload_len, hdr_len, tx_len, rx_len, resp_pos = 0, i;
+	uint16_t count;
+	int ret;
 
-	payload_len = gb_message_payload_len(req);
-	if (payload_len < sizeof(*req_data)) {
-		LOG_ERR("dropping short message");
-		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	if (!gb_spi_payload_valid(req, sizeof(*req_data), &payload_len)) {
+		gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+		return;
 	}
 
-	if (req_data->count > (payload_len - sizeof(*req_data)) / sizeof(struct gb_spi_transfer)) {
-		LOG_ERR("dropping short spi transfers array");
-		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
-	}
-	expected_len = sizeof(*req_data) + (size_t)req_data->count * sizeof(struct gb_spi_transfer);
+	req_data = (const struct gb_spi_transfer_request *)req->payload;
+	count = sys_le16_to_cpu(req_data->count);
 
-	/* Calculate response and validate write sizes */
-	for (i = 0; i < req_data->count; ++i) {
-		desc = &req_data->transfers[i];
-		if (desc->xfer_flags & GB_SPI_XFER_READ) {
-			if (desc->len > SIZE_MAX - resp_size) {
-				LOG_ERR("spi read size overflow");
-				return gb_transport_message_empty_response_send(req, GB_OP_INVALID,
-										cport);
-			}
-			resp_size += desc->len;
-		}
-		if (desc->xfer_flags & GB_SPI_XFER_WRITE) {
-			if (desc->len > payload_len - expected_len - write_size) {
-				LOG_ERR("dropping short spi write payload");
-				return gb_transport_message_empty_response_send(req, GB_OP_INVALID,
-										cport);
-			}
-			write_size += desc->len;
-		}
+	if (gb_spi_validate_transfer(req_data, count, payload_len, &hdr_len, &tx_len, &rx_len) !=
+	    0) {
+		gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+		return;
 	}
 
-	trans_data = (uint8_t *)&req_data->transfers[req_data->count];
 	if (req_data->mode & (GB_SPI_MODE_NO_CS | GB_SPI_MODE_3WIRE | GB_SPI_MODE_READY)) {
 		LOG_ERR("SPI Mode %u is not supported", req_data->mode);
-		return gb_transport_message_empty_response_send(req, GB_OP_INTERNAL, cport);
+		gb_transport_message_empty_response_send(req, GB_OP_INTERNAL, cport);
+		return;
 	}
 
 	conf.peripheral = req_data->chip_select;
@@ -172,81 +219,103 @@ static void gb_spi_protocol_transfer(uint16_t cport, struct gb_message *req,
 	if (req_data->mode & GB_SPI_MODE_LOOP) {
 		conf.operation |= SPI_MODE_LOOP;
 	}
+	base_op = conf.operation;
 
-	resp = gb_message_alloc(resp_size, GB_RESPONSE(GB_SPI_TYPE_TRANSFER),
-				req->header.operation_id, GB_OP_SUCCESS);
-	if (!resp) {
-		LOG_ERR("Failed to allocate response");
-		return gb_transport_message_empty_response_send(req, GB_OP_NO_MEMORY, cport);
+	resp = gb_message_alloc(rx_len, GB_RESPONSE(GB_SPI_TYPE_TRANSFER),
+				sys_le16_to_cpu(req->header.operation_id), GB_OP_SUCCESS);
+	if (resp == NULL) {
+		gb_transport_message_empty_response_send(req, GB_OP_NO_MEMORY, cport);
+		return;
 	}
-	for (i = 0; i < req_data->count; ++i) {
-		desc = &req_data->transfers[i];
-		conf.frequency = desc->speed_hz;
-		conf.operation =
-			(conf.operation & ~SPI_WORD_SIZE_MASK) | SPI_WORD_SET(desc->bits_per_word);
+
+	tx_data = req->payload + hdr_len;
+
+	for (i = 0; i < count; i++) {
+		const struct gb_spi_transfer *desc = &req_data->transfers[i];
+		struct spi_buf tx_buf = {0};
+		struct spi_buf rx_buf = {0};
+		const struct spi_buf_set tx_buf_set = {
+			.buffers = &tx_buf,
+			.count = 1,
+		};
+		const struct spi_buf_set rx_buf_set = {
+			.buffers = &rx_buf,
+			.count = 1,
+		};
+		uint32_t len = sys_le32_to_cpu(desc->len);
+		uint32_t speed_hz = sys_le32_to_cpu(desc->speed_hz);
+		uint16_t delay_usecs = sys_le16_to_cpu(desc->delay_usecs);
+		uint8_t bits_per_word = desc->bits_per_word;
 
 		if (desc->cs_change) {
 			LOG_ERR("cs_change not supported");
+			gb_message_dealloc(resp);
 			gb_transport_message_empty_response_send(req, GB_OP_INTERNAL, cport);
-			goto free_resp;
+			return;
 		}
+
+		if (bits_per_word == 0) {
+			bits_per_word = 8;
+		}
+
+		conf.frequency = speed_hz != 0 ? speed_hz : base_freq;
+		conf.operation = (base_op & ~SPI_WORD_SIZE_MASK) | SPI_WORD_SET(bits_per_word);
+
+		tx_buf.buf = (void *)tx_data;
+		tx_buf.len = len;
+		rx_buf.buf = resp->payload + resp_pos;
+		rx_buf.len = len;
 
 		if ((desc->xfer_flags & GB_SPI_XFER_READ) &&
 		    (desc->xfer_flags & GB_SPI_XFER_WRITE)) {
-			rx_buf.buf = resp->payload + resp_pos;
-			rx_buf.len = desc->len;
-			tx_buf.buf = trans_data;
-			tx_buf.len = desc->len;
-
 			ret = spi_transceive(data->dev, &conf, &tx_buf_set, &rx_buf_set);
 			if (ret < 0) {
 				LOG_ERR("SPI transceive failed");
+				gb_message_dealloc(resp);
 				gb_transport_message_empty_response_send(req, GB_OP_INTERNAL,
 									 cport);
-				goto free_resp;
+				return;
 			}
 
-			trans_data += desc->len;
-			resp_pos += desc->len;
+			tx_data += len;
+			resp_pos += len;
 		} else if (desc->xfer_flags & GB_SPI_XFER_READ) {
-			rx_buf.buf = resp->payload + resp_pos;
-			rx_buf.len = desc->len;
-
 			ret = spi_read(data->dev, &conf, &rx_buf_set);
 			if (ret < 0) {
 				LOG_ERR("SPI read failed");
+				gb_message_dealloc(resp);
 				gb_transport_message_empty_response_send(req, GB_OP_INTERNAL,
 									 cport);
-				goto free_resp;
+				return;
 			}
 
-			resp_pos += desc->len;
+			resp_pos += len;
 		} else if (desc->xfer_flags & GB_SPI_XFER_WRITE) {
-			tx_buf.buf = trans_data;
-			tx_buf.len = desc->len;
 			ret = spi_write(data->dev, &conf, &tx_buf_set);
 			if (ret < 0) {
 				LOG_ERR("SPI write failed");
+				gb_message_dealloc(resp);
 				gb_transport_message_empty_response_send(req, GB_OP_INTERNAL,
 									 cport);
-				goto free_resp;
+				return;
 			}
 
-			trans_data += desc->len;
+			tx_data += len;
 		} else {
 			LOG_ERR("Invalid flag");
+			gb_message_dealloc(resp);
 			gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
-			goto free_resp;
+			return;
 		}
 
-		k_sleep(K_USEC(desc->delay_usecs));
+		if (delay_usecs != 0) {
+			k_sleep(K_USEC(delay_usecs));
+		}
 	}
 
 	gb_transport_message_send(resp, cport);
-	gb_message_dealloc(req);
-
-free_resp:
 	gb_message_dealloc(resp);
+	gb_message_dealloc(req);
 }
 
 static void gb_spi_handler(const void *priv, struct gb_message *msg, uint16_t cport)
