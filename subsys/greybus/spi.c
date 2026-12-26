@@ -85,10 +85,7 @@ static void gb_spi_protocol_device_config(uint16_t cport, struct gb_message *req
 	 * TODO: Need to be the same as master config
 	 */
 	dev_data.max_speed_hz = sys_cpu_to_le32(24000000);
-	strncpy(dev_data.name, data->dev->name, sizeof(dev_data.name) - 1);
-	dev_data.name[sizeof(dev_data.name) - 1] = '\0';
-	dev_data.max_speed_hz = 24000000;
-	/* TODO: Fix device_config lookup bounds and null termination */
+	strncpy(dev_data.name, data->dev->name, sizeof(dev_data.name));
 	dev_data.mode = 0;
 	dev_data.bits_per_word = 0;
 	dev_data.device_type = GB_SPI_SPI_DEV;
