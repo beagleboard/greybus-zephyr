@@ -83,8 +83,7 @@ static void gb_spi_protocol_device_config(uint16_t cport, struct gb_message *req
 	/* Use normal spi dev device
 	 * TODO: Need to be the same as master config
 	 */
-	strncpy(dev_data.name, data->dev->name, sizeof(dev_data.name) - 1);
-	dev_data.name[sizeof(dev_data.name) - 1] = '\0';
+	strncpy(dev_data.name, data->dev->name, sizeof(dev_data.name));
 	dev_data.max_speed_hz = 24000000;
 	dev_data.mode = 0;
 	dev_data.bits_per_word = 0;
