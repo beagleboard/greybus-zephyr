@@ -68,22 +68,22 @@ static void gb_spi_protocol_device_config(uint16_t cport, struct gb_message *req
 {
 	const struct gb_spi_device_config_request *req_data =
 		(const struct gb_spi_device_config_request *)req->payload;
-	struct gb_spi_device_config_response dev_data;
-	size_t i;
+	struct gb_spi_device_config_response dev_data = {0};
 
-	strncpy(dev_data.name, data->dev->name, sizeof(dev_data.name));
+	if (gb_message_payload_len(req) < sizeof(*req_data)) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
 
-	for (i = 0; i < data->device_num; i++) {
-		if (data->device_num == req_data->chip_select) {
-			return gb_transport_message_response_success_send(
-				req, &data->devices[req_data->chip_select].data, sizeof(dev_data),
-				cport);
-		}
+	if (data->devices && req_data->chip_select < data->device_num) {
+		return gb_transport_message_response_success_send(
+			req, &data->devices[req_data->chip_select].data, sizeof(dev_data), cport);
 	}
 
 	/* Use normal spi dev device
 	 * TODO: Need to be the same as master config
 	 */
+	strncpy(dev_data.name, data->dev->name, sizeof(dev_data.name));
 	dev_data.max_speed_hz = 24000000;
 	dev_data.mode = 0;
 	dev_data.bits_per_word = 0;
