@@ -43,6 +43,13 @@ static void svc_intf_set_pwrm_handler(struct gb_message *msg)
 	struct gb_svc_intf_set_pwrm_response resp = {.result_code = GB_SVC_SETPWRM_PWR_LOCAL};
 	struct gb_svc_intf_set_pwrm_request *req =
 		(struct gb_svc_intf_set_pwrm_request *)msg->payload;
+
+	if (gb_message_payload_len(msg) < sizeof(*req)) {
+		LOG_ERR("dropping short message");
+		svc_response_helper(msg, NULL, 0, GB_OP_INVALID);
+		return;
+	}
+
 	tx_mode = req->tx_mode;
 	rx_mode = req->rx_mode;
 
@@ -83,6 +90,12 @@ static void svc_connection_create_handler(struct gb_message *msg)
 	int ret;
 	struct gb_svc_conn_create_request *req = (struct gb_svc_conn_create_request *)msg->payload;
 
+	if (gb_message_payload_len(msg) < sizeof(*req)) {
+		LOG_ERR("dropping short message");
+		svc_response_helper(msg, NULL, 0, GB_OP_INVALID);
+		return;
+	}
+
 	if (req->intf1_id == req->intf2_id && req->cport1_id == req->cport2_id) {
 		LOG_ERR("Cannot create loop connection");
 		goto fail;
@@ -110,6 +123,12 @@ static void svc_connection_destroy_handler(struct gb_message *msg)
 	int ret;
 	struct gb_svc_conn_destroy_request *req =
 		(struct gb_svc_conn_destroy_request *)msg->payload;
+
+	if (gb_message_payload_len(msg) < sizeof(*req)) {
+		LOG_ERR("dropping short message");
+		svc_response_helper(msg, NULL, 0, GB_OP_INVALID);
+		return;
+	}
 
 	LOG_DBG("Destroy connection between Intf %u, Cport %u and Intf %u, Cport %u", req->intf1_id,
 		req->cport1_id, req->intf2_id, req->cport2_id);

@@ -231,3 +231,31 @@ ZTEST(greybus_svc_tests, test_unsupported_request)
 
 	gb_message_dealloc(resp);
 }
+
+/* Requests that are too short to hold their payload should be rejected */
+static void svc_check_short_request(uint8_t type)
+{
+	struct gb_message *resp;
+
+	resp = svc_request(gb_message_request_alloc(1, type, false));
+
+	zassert_equal(gb_message_type(resp), GB_RESPONSE(type), "Unexpected response type");
+	zassert_equal(resp->header.result, GB_OP_INVALID, "Expected invalid result");
+
+	gb_message_dealloc(resp);
+}
+
+ZTEST(greybus_svc_tests, test_conn_create_short_request)
+{
+	svc_check_short_request(GB_SVC_TYPE_CONN_CREATE);
+}
+
+ZTEST(greybus_svc_tests, test_conn_destroy_short_request)
+{
+	svc_check_short_request(GB_SVC_TYPE_CONN_DESTROY);
+}
+
+ZTEST(greybus_svc_tests, test_intf_set_pwrm_short_request)
+{
+	svc_check_short_request(GB_SVC_TYPE_INTF_SET_PWRM);
+}
