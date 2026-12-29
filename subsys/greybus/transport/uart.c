@@ -43,6 +43,16 @@ static int hdlc_process_frame_cb(const void *buffer, size_t buffer_len, uint8_t 
 	const struct hdlc_greybus_frame *gb_frame = (const struct hdlc_greybus_frame *)buffer;
 	size_t msg_len = buffer_len - sizeof(uint16_t);
 
+	if (buffer_len < sizeof(*gb_frame)) {
+		LOG_ERR("HDLC frame is too short for a greybus message.");
+		return -1;
+	}
+
+	if (!gb_hdr_is_valid(&gb_frame->hdr)) {
+		LOG_ERR("Invalid greybus message size: %u", gb_hdr_message_len(&gb_frame->hdr));
+		return -1;
+	}
+
 	if (gb_hdr_message_len(&gb_frame->hdr) > msg_len) {
 		LOG_ERR("Greybus Message size is greater than received buffer.");
 		return -1;

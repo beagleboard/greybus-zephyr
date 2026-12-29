@@ -39,6 +39,7 @@ struct rx_ring_data_header {
 static int gb_msg_rx_take(struct gb_msg_with_cport *msg)
 {
 	int ret;
+	unsigned int key;
 	uint16_t data_len;
 	struct rx_ring_data_header hdr;
 
@@ -49,6 +50,17 @@ static int gb_msg_rx_take(struct gb_msg_with_cport *msg)
 	ret = ring_buf_peek(&rx_buf, (uint8_t *)&hdr, sizeof(hdr));
 	if (ret < sizeof(hdr)) {
 		return -ENODATA;
+	}
+
+	if (!gb_hdr_is_valid(&hdr.hdr)) {
+		LOG_ERR("Invalid greybus message size: %u", gb_hdr_message_len(&hdr.hdr));
+
+		/* Message boundaries are lost. Drop everything received so far. */
+		key = irq_lock();
+		ring_buf_reset(&rx_buf);
+		irq_unlock(key);
+
+		return -EINVAL;
 	}
 
 	data_len = gb_hdr_message_len(&hdr.hdr);
