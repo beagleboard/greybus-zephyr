@@ -53,7 +53,12 @@
 		    (_GREYBUS_CPORTS_IN_BRIDGED_PHY_BUNDLE(_node_id)),                             \
 		    (COND_CODE_1(DT_NODE_HAS_COMPAT_STATUS(_node_id,                               \
 							   zephyr_greybus_bundle_vibrator, okay),  \
-				 (_GREYBUS_CPORTS_IN_VIBRATOR_BUNDLE(_node_id)), (1))))
+				 (_GREYBUS_CPORTS_IN_VIBRATOR_BUNDLE(_node_id)),                   \
+				 (COND_CODE_1(DT_NODE_HAS_COMPAT_STATUS(                           \
+						      _node_id, zephyr_greybus_bundle_lights,      \
+						      okay),                                       \
+					      (COND_CODE_1(CONFIG_GREYBUS_LIGHTS, (1), (0))),      \
+					      (1))))))
 
 /*
  * Handler for cports and bundles that do not exist in DT.
