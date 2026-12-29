@@ -66,7 +66,7 @@ static void gb_i2c_protocol_transfer(uint16_t cport, struct gb_message *req,
 	int ret;
 
 	payload_len = gb_message_payload_len(req);
-	if (payload_len < sizeof(*req_data)) {
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}

@@ -85,7 +85,7 @@ static void gb_control_connected(uint16_t cport, struct gb_message *req)
 		(const struct gb_control_connected_request *)req->payload;
 	uint16_t target_cport;
 
-	if (gb_message_payload_len(req) < sizeof(*req_data)) {
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -117,7 +117,7 @@ static void gb_control_disconnected(uint16_t cport, struct gb_message *req)
 		(const struct gb_control_disconnected_request *)req->payload;
 	uint16_t target_cport;
 
-	if (gb_message_payload_len(req) < sizeof(*req_data)) {
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}

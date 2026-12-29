@@ -65,6 +65,11 @@ static void gb_fw_download_find_firmware_response_handler(uint16_t cport, struct
 		return gb_message_dealloc(resp);
 	}
 
+	if (!gb_message_is_valid(resp, sizeof(*resp_data))) {
+		LOG_ERR("dropping short find firmware response");
+		return gb_message_dealloc(resp);
+	}
+
 	flash_img_init(&priv_data.ctx);
 	priv_data.fw_id = resp_data->firmware_id;
 	priv_data.fw_size = resp_data->size;
@@ -125,6 +130,12 @@ static void gb_fw_download_fetch_firmware_response_handler(uint16_t cport, struc
 
 	if (!gb_message_is_success(resp)) {
 		LOG_ERR("Fetch firmware request failed");
+		return gb_message_dealloc(resp);
+	}
+
+	if (!gb_message_is_valid(resp, cur_data_size)) {
+		LOG_ERR("dropping short fetch firmware response");
+		gb_fw_download_early_fail(cport, priv_data.fw_id, priv_data.req_id);
 		return gb_message_dealloc(resp);
 	}
 

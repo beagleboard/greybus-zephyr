@@ -154,6 +154,22 @@ static inline bool gb_message_is_success(const struct gb_message *msg)
 }
 
 /*
+ * Check if the greybus message payload is large enough for an operation.
+ *
+ * The message header must already be valid, see gb_hdr_is_valid(). Messages with variable length
+ * data need to check the length of that data separately.
+ *
+ * @param msg: greybus message
+ * @param min_payload: minimum payload length
+ *
+ * @return true if the payload has at least min_payload bytes, else false.
+ */
+static inline bool gb_message_is_valid(const struct gb_message *msg, size_t min_payload)
+{
+	return gb_message_payload_len(msg) >= min_payload;
+}
+
+/*
  * Allocate Greybus message
  *
  * @param Payload len

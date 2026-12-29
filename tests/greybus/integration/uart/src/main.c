@@ -270,3 +270,31 @@ ZTEST(greybus_uart_tests, test_set_control_line_state)
 	zassert_equal(dtr, 0, "DTR should be cleared");
 	zassert_equal(rts, 0, "RTS should be cleared");
 }
+
+ZTEST(greybus_uart_tests, test_short_payload)
+{
+	static const struct {
+		uint8_t type;
+		size_t len;
+	} ops[] = {
+		{GB_UART_TYPE_SET_LINE_CODING, sizeof(struct gb_uart_set_line_coding_request)},
+		{GB_UART_TYPE_SET_CONTROL_LINE_STATE,
+		 sizeof(struct gb_uart_set_control_line_state_request)},
+	};
+	struct gb_msg_with_cport resp;
+
+	for (size_t i = 0; i < ARRAY_SIZE(ops); i++) {
+		/* One byte less than required */
+		greybus_rx_handler(1, gb_message_request_alloc(ops[i].len - 1, ops[i].type, false));
+		resp = gb_transport_get_message();
+
+		zassert_equal(resp.cport, 1, "Invalid cport");
+		zassert_equal(gb_message_type(resp.msg), GB_RESPONSE(ops[i].type),
+			      "Invalid response type");
+		zassert_equal(resp.msg->header.result, GB_OP_INVALID,
+			      "Expected GB_OP_INVALID for type %u", ops[i].type);
+		zassert_equal(gb_message_payload_len(resp.msg), 0, "Invalid response size");
+
+		gb_message_dealloc(resp.msg);
+	}
+}

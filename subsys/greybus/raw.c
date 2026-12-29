@@ -18,10 +18,20 @@ static void gb_raw_send_handler(uint16_t cport, struct gb_message *req,
 				const struct gb_raw_driver_data *data)
 {
 	int ret;
+	uint32_t len;
 	const struct gb_raw_send_request *req_data =
 		(const struct gb_raw_send_request *)req->payload;
 
-	ret = data->cb(sys_le32_to_cpu(req_data->len), req_data->data, data->cb_priv);
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
+	len = sys_le32_to_cpu(req_data->len);
+	if (len > gb_message_payload_len(req) - sizeof(*req_data)) {
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
+	ret = data->cb(len, req_data->data, data->cb_priv);
 
 	gb_transport_message_empty_response_send(req, ret, cport);
 }

@@ -182,7 +182,7 @@ static void gb_camera_configure_streams(uint16_t cport, struct gb_message *msg,
 	}
 
 	payload_size = gb_message_payload_len(msg);
-	if (payload_size < sizeof(*req)) {
+	if (!gb_message_is_valid(msg, sizeof(*req))) {
 		gb_transport_message_empty_response_send(msg, GB_OP_INVALID, cport);
 		return;
 	}

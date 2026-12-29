@@ -40,6 +40,11 @@ static void fw_mgmt_interface_fw_load_and_validate(uint16_t cport, struct gb_mes
 	const struct gb_fw_mgmt_load_and_validate_fw_request *req_data =
 		(const struct gb_fw_mgmt_load_and_validate_fw_request *)req->payload;
 
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
 	if (req_data->load_method != GB_FW_LOAD_METHOD_UNIPRO) {
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}

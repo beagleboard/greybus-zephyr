@@ -80,9 +80,16 @@ static void gb_lights_get_light_config(uint16_t cport, struct gb_message *req,
 	const struct gb_lights_get_light_config_request *req_data =
 		(const struct gb_lights_get_light_config_request *)req->payload;
 	struct gb_lights_get_light_config_response resp_data;
-	const struct device *const dev = data->devs[req_data->id];
+	const struct device *dev;
 	const struct led_info *info;
 	int ret;
+
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
+	dev = data->devs[req_data->id];
 
 	if (req_data->id < data->led_num) {
 		/* LED Device */
@@ -122,12 +129,19 @@ static void gb_lights_get_channel_config(uint16_t cport, struct gb_message *req,
 	const struct led_driver_api *api;
 	const struct gb_lights_get_channel_config_request *req_data =
 		(const struct gb_lights_get_channel_config_request *)req->payload;
-	const struct device *dev = data->devs[req_data->light_id];
+	const struct device *dev;
 	struct gb_lights_get_channel_config_response resp_data = {
 		.flags = 0,
 		.mode = 0,
 		.color = 0,
 	};
+
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
+	dev = data->devs[req_data->light_id];
 
 	if (req_data->light_id < data->led_num) {
 		api = DEVICE_API_GET(led, dev);
@@ -186,9 +200,16 @@ static void gb_lights_set_brightness(uint16_t cport, struct gb_message *req,
 {
 	const struct gb_lights_set_brightness_request *req_data =
 		(const struct gb_lights_set_brightness_request *)req->payload;
-	const struct device *dev = data->devs[req_data->light_id];
+	const struct device *dev;
 	struct gb_led_strip_channel_data *led_strip_data;
 	int ret;
+
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
+	dev = data->devs[req_data->light_id];
 
 	if (req_data->light_id < data->led_num) {
 		ret = gb_errno_to_op_result(
@@ -211,6 +232,11 @@ static void gb_lights_set_blink(uint16_t cport, struct gb_message *req,
 	const struct gb_lights_blink_request *req_data =
 		(const struct gb_lights_blink_request *)req->payload;
 
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
 	if (req_data->light_id < data->led_num) {
 		ret = gb_errno_to_op_result(led_blink(data->devs[req_data->light_id],
 						      req_data->light_id, req_data->time_on_ms,
@@ -228,9 +254,16 @@ static void gb_lights_set_color(uint16_t cport, struct gb_message *req,
 {
 	const struct gb_lights_set_color_request *req_data =
 		(const struct gb_lights_set_color_request *)req->payload;
-	const struct device *dev = data->devs[req_data->light_id];
+	const struct device *dev;
 	struct gb_led_strip_channel_data *led_strip_data;
 	int ret;
+
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
+	dev = data->devs[req_data->light_id];
 
 	if (req_data->light_id < data->led_num) {
 		ret = GB_OP_INVALID;
