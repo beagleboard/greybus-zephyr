@@ -59,6 +59,10 @@ struct gb_transport_backend {
 
 /**
  * Submit greybus message to node for processing.
+ *
+ * SAFETY: It is the caller's responsibility to ensure that msg has a complete header, and that
+ * the size in the header is at least sizeof(struct gb_operation_msg_hdr) and does not exceed the
+ * memory allocated for msg.
  */
 int greybus_rx_handler(uint16_t cport, struct gb_message *msg);
 

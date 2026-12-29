@@ -114,6 +114,13 @@ static struct gb_msg_with_cport gb_message_receive(int sock, bool *flag)
 		goto early_exit;
 	}
 
+	if (!gb_hdr_is_valid(&hdr)) {
+		/* Message boundaries are lost, so the connection cannot be recovered. */
+		LOG_ERR("Invalid greybus message size: %u", gb_hdr_message_len(&hdr));
+		*flag = true;
+		goto early_exit;
+	}
+
 	msg.msg =
 		gb_message_alloc(gb_hdr_payload_len(&hdr), hdr.type, hdr.operation_id, hdr.result);
 	if (!msg.msg) {

@@ -55,6 +55,21 @@ static inline uint16_t gb_hdr_message_len(const struct gb_operation_msg_hdr *hdr
 }
 
 /*
+ * Check if the message length in a greybus header is large enough to include the header itself.
+ *
+ * This must be checked for headers received from the wire before calculating the payload length or
+ * allocating a message.
+ *
+ * @param hdr: greybus header
+ *
+ * @return true if the message length is valid, else false.
+ */
+static inline bool gb_hdr_is_valid(const struct gb_operation_msg_hdr *hdr)
+{
+	return gb_hdr_message_len(hdr) >= sizeof(struct gb_operation_msg_hdr);
+}
+
+/*
  * Return the paylaod length of a greybus message from message header.
  *
  * @param hdr: greybus header
