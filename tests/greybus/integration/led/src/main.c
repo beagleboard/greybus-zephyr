@@ -155,3 +155,35 @@ ZTEST(greybus_led_tests, test_get_channel_config2)
         gb_message_dealloc(msg);
 	gb_message_dealloc(resp.msg);
 }
+
+ZTEST(greybus_led_tests, test_short_payload)
+{
+	static const struct {
+		uint8_t type;
+		size_t len;
+	} ops[] = {
+		{GB_LIGHTS_TYPE_GET_LIGHT_CONFIG,
+		 sizeof(struct gb_lights_get_light_config_request)},
+		{GB_LIGHTS_TYPE_GET_CHANNEL_CONFIG,
+		 sizeof(struct gb_lights_get_channel_config_request)},
+		{GB_LIGHTS_TYPE_SET_BRIGHTNESS, sizeof(struct gb_lights_set_brightness_request)},
+		{GB_LIGHTS_TYPE_SET_BLINK, sizeof(struct gb_lights_blink_request)},
+		{GB_LIGHTS_TYPE_SET_COLOR, sizeof(struct gb_lights_set_color_request)},
+	};
+	struct gb_msg_with_cport resp;
+
+	for (size_t i = 0; i < ARRAY_SIZE(ops); i++) {
+		/* One byte less than required */
+		greybus_rx_handler(1, gb_message_request_alloc(ops[i].len - 1, ops[i].type, false));
+		resp = gb_transport_get_message();
+
+		zassert_equal(resp.cport, 1, "Invalid cport");
+		zassert_equal(gb_message_type(resp.msg), GB_RESPONSE(ops[i].type),
+			      "Invalid response type");
+		zassert_equal(resp.msg->header.result, GB_OP_INVALID,
+			      "Expected GB_OP_INVALID for type %u", ops[i].type);
+		zassert_equal(gb_message_payload_len(resp.msg), 0, "Invalid response size");
+
+		gb_message_dealloc(resp.msg);
+	}
+}

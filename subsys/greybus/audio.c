@@ -103,7 +103,7 @@ static void gb_audio_set_pcm(uint16_t cport, struct gb_message *msg,
 		return;
 	}
 
-	if (gb_message_payload_len(msg) < sizeof(*req)) {
+	if (!gb_message_is_valid(msg, sizeof(*req))) {
 		gb_transport_message_empty_response_send(msg, GB_OP_INVALID, cport);
 		return;
 	}
@@ -150,7 +150,7 @@ static void gb_audio_set_control(uint16_t cport, struct gb_message *msg,
 		return;
 	}
 
-	if (gb_message_payload_len(msg) < sizeof(*req)) {
+	if (!gb_message_is_valid(msg, sizeof(*req))) {
 		gb_transport_message_empty_response_send(msg, GB_OP_INVALID, cport);
 		return;
 	}
@@ -307,7 +307,7 @@ static void gb_audio_send_data(uint16_t cport, struct gb_message *msg,
 		return;
 	}
 
-	if (gb_message_payload_len(msg) < sizeof(struct gb_audio_send_data_request)) {
+	if (!gb_message_is_valid(msg, sizeof(struct gb_audio_send_data_request))) {
 		LOG_ERR("SEND_DATA payload too small");
 		gb_transport_message_empty_response_send(msg, GB_OP_INVALID, cport);
 		return;

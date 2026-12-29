@@ -65,7 +65,7 @@ static void gb_uart_send_data(uint16_t cport, struct gb_message *req, const stru
 	const struct gb_uart_send_data_request *req_data =
 		(const struct gb_uart_send_data_request *)req->payload;
 
-	if (gb_message_payload_len(req) < sizeof(*req_data)) {
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -97,9 +97,14 @@ static void gb_uart_set_line_coding(uint16_t cport, struct gb_message *req,
 	int ret;
 	const struct gb_uart_set_line_coding_request *req_data =
 		(const struct gb_uart_set_line_coding_request *)req->payload;
-	struct uart_config conf = {
-		.baudrate = sys_le32_to_cpu(req_data->rate),
-	};
+	struct uart_config conf = {0};
+
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
+	conf.baudrate = sys_le32_to_cpu(req_data->rate);
 
 	switch (req_data->format) {
 	case GB_SERIAL_1_STOP_BITS:
@@ -179,6 +184,11 @@ static void gb_uart_set_control_line_state(uint16_t cport, struct gb_message *re
 	int ret;
 	const struct gb_uart_set_control_line_state_request *req_data =
 		(const struct gb_uart_set_control_line_state_request *)req->payload;
+
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
 
 	ret = uart_line_ctrl_set(dev, UART_LINE_CTRL_DTR, req_data->control & GB_UART_CTRL_DTR);
 	if (ret < 0) {

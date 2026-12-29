@@ -57,7 +57,7 @@ static void gb_gpio_activate(uint16_t cport, struct gb_message *req,
 	const struct gb_gpio_activate_request *request =
 		(const struct gb_gpio_activate_request *)req->payload;
 
-	if (gb_message_payload_len(req) < sizeof(*request)) {
+	if (!gb_message_is_valid(req, sizeof(*request))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -75,7 +75,7 @@ static void gb_gpio_deactivate(uint16_t cport, struct gb_message *req,
 	const struct gb_gpio_deactivate_request *request =
 		(const struct gb_gpio_deactivate_request *)req->payload;
 
-	if (gb_message_payload_len(req) < sizeof(*request)) {
+	if (!gb_message_is_valid(req, sizeof(*request))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -95,7 +95,7 @@ static void gb_gpio_get_direction(uint16_t cport, struct gb_message *req,
 	const struct gb_gpio_get_direction_request *request =
 		(const struct gb_gpio_get_direction_request *)req->payload;
 
-	if (gb_message_payload_len(req) < sizeof(*request)) {
+	if (!gb_message_is_valid(req, sizeof(*request))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -115,7 +115,7 @@ static void gb_gpio_direction_in(uint16_t cport, struct gb_message *req,
 	const struct gb_gpio_direction_in_request *request =
 		(const struct gb_gpio_direction_in_request *)req->payload;
 
-	if (gb_message_payload_len(req) < sizeof(*request)) {
+	if (!gb_message_is_valid(req, sizeof(*request))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -135,7 +135,7 @@ static void gb_gpio_direction_out(uint16_t cport, struct gb_message *req,
 	const struct gb_gpio_direction_out_request *request =
 		(const struct gb_gpio_direction_out_request *)req->payload;
 
-	if (gb_message_payload_len(req) < sizeof(*request)) {
+	if (!gb_message_is_valid(req, sizeof(*request))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -160,7 +160,7 @@ static void gb_gpio_get_value(uint16_t cport, struct gb_message *req,
 	const struct gb_gpio_get_value_request *request =
 		(const struct gb_gpio_get_value_request *)req->payload;
 
-	if (gb_message_payload_len(req) < sizeof(*request)) {
+	if (!gb_message_is_valid(req, sizeof(*request))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -179,7 +179,7 @@ static void gb_gpio_set_value(uint16_t cport, struct gb_message *req,
 	const struct gb_gpio_set_value_request *request =
 		(const struct gb_gpio_set_value_request *)req->payload;
 
-	if (gb_message_payload_len(req) < sizeof(*request)) {
+	if (!gb_message_is_valid(req, sizeof(*request))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -203,7 +203,7 @@ static void gb_gpio_set_debounce(uint16_t cport, struct gb_message *req,
 	flags = CC13XX_CC26XX_GPIO_DEBOUNCE;
 #endif
 
-	if (gb_message_payload_len(req) < sizeof(*request)) {
+	if (!gb_message_is_valid(req, sizeof(*request))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -226,7 +226,7 @@ static void gb_gpio_irq_mask(uint16_t cport, struct gb_message *req,
 	const struct gb_gpio_irq_mask_request *request =
 		(const struct gb_gpio_irq_mask_request *)req->payload;
 
-	if (gb_message_payload_len(req) < sizeof(*request)) {
+	if (!gb_message_is_valid(req, sizeof(*request))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -246,7 +246,7 @@ static void gb_gpio_irq_unmask(uint16_t cport, struct gb_message *req,
 	const struct gb_gpio_irq_unmask_request *request =
 		(const struct gb_gpio_irq_unmask_request *)req->payload;
 
-	if (gb_message_payload_len(req) < sizeof(*request)) {
+	if (!gb_message_is_valid(req, sizeof(*request))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -267,7 +267,7 @@ static void gb_gpio_irq_type(uint16_t cport, struct gb_message *req,
 	const struct gb_gpio_irq_type_request *request =
 		(const struct gb_gpio_irq_type_request *)req->payload;
 
-	if (gb_message_payload_len(req) < sizeof(*request)) {
+	if (!gb_message_is_valid(req, sizeof(*request))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}

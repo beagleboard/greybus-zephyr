@@ -179,3 +179,33 @@ ZTEST(greybus_pwm_tests, test_pwm_polarity)
 
 	gb_message_dealloc(resp.msg);
 }
+
+ZTEST(greybus_pwm_tests, test_short_payload)
+{
+	static const struct {
+		uint8_t type;
+		size_t len;
+	} ops[] = {
+		{GB_PWM_TYPE_CONFIG, sizeof(struct gb_pwm_config_request)},
+		{GB_PWM_TYPE_POLARITY, sizeof(struct gb_pwm_polarity_request)},
+		{GB_PWM_TYPE_ENABLE, sizeof(struct gb_pwm_enable_request)},
+		{GB_PWM_TYPE_DISABLE, sizeof(struct gb_pwm_disable_request)},
+	};
+	struct gb_msg_with_cport resp;
+
+	for (size_t i = 0; i < ARRAY_SIZE(ops); i++) {
+		/* One byte less than required */
+		greybus_rx_handler(pwm_cport,
+				   gb_message_request_alloc(ops[i].len - 1, ops[i].type, false));
+		resp = gb_transport_get_message();
+
+		zassert_equal(resp.cport, pwm_cport, "Invalid cport");
+		zassert_equal(gb_message_type(resp.msg), GB_RESPONSE(ops[i].type),
+			      "Invalid response type");
+		zassert_equal(resp.msg->header.result, GB_OP_INVALID,
+			      "Expected GB_OP_INVALID for type %u", ops[i].type);
+		zassert_equal(gb_message_payload_len(resp.msg), 0, "Invalid response size");
+
+		gb_message_dealloc(resp.msg);
+	}
+}

@@ -57,6 +57,11 @@ static void gb_pwm_protocol_config(uint16_t cport, struct gb_message *req,
 	const struct gb_pwm_config_request *req_data =
 		(const struct gb_pwm_config_request *)req->payload;
 
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
+
 	if (req_data->which >= data->channel_num) {
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
@@ -75,6 +80,11 @@ static void gb_pwm_protocol_polarity(uint16_t cport, struct gb_message *req,
 {
 	const struct gb_pwm_polarity_request *req_data =
 		(const struct gb_pwm_polarity_request *)req->payload;
+
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
 
 	if (req_data->which >= data->channel_num) {
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
@@ -95,6 +105,11 @@ static void gb_pwm_protocol_enable(uint16_t cport, struct gb_message *req,
 		(const struct gb_pwm_enable_request *)req->payload;
 	const struct gb_pwm_channel_data *chan;
 	int ret;
+
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
 
 	if (req_data->which >= data->channel_num) {
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
@@ -117,6 +132,11 @@ static void gb_pwm_protocol_disable(uint16_t cport, struct gb_message *req,
 		(const struct gb_pwm_disable_request *)req->payload;
 	const struct gb_pwm_channel_data *chan;
 	int ret;
+
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
+		LOG_ERR("dropping short message");
+		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
+	}
 
 	if (req_data->which >= data->channel_num) {
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);

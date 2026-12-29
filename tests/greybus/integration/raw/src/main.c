@@ -15,14 +15,27 @@
 
 struct gb_msg_with_cport gb_transport_get_message(void);
 
+static uint8_t cb_buf[BUF_SIZE];
+static int cb_count;
+
 static uint8_t greybus_raw_cb(uint32_t len, const uint8_t *data, void *priv)
 {
+	cb_count++;
 	memcpy(priv, data, len);
 
 	return GB_OP_SUCCESS;
 }
 
-ZTEST_SUITE(greybus_raw_tests, NULL, NULL, NULL, NULL, NULL);
+static void *raw_setup(void)
+{
+	int ret = greybus_raw_register(greybus_raw_cb, cb_buf);
+
+	zassert_equal(ret, 0, "Expect the first registered raw id 0");
+
+	return NULL;
+}
+
+ZTEST_SUITE(greybus_raw_tests, NULL, raw_setup, NULL, NULL, NULL);
 
 ZTEST(greybus_raw_tests, test_cport_count)
 {
@@ -33,7 +46,6 @@ ZTEST(greybus_raw_tests, test_cport_count)
 ZTEST(greybus_raw_tests, test_send_data)
 {
 	int i, ret;
-	uint8_t cb_buf[BUF_SIZE];
 	struct gb_msg_with_cport resp;
 	struct gb_raw_send_request *req_data;
 	struct gb_message *req =
@@ -44,9 +56,6 @@ ZTEST(greybus_raw_tests, test_send_data)
 	for (i = 0; i < BUF_SIZE; i++) {
 		req_data->data[i] = i;
 	}
-
-	ret = greybus_raw_register(greybus_raw_cb, cb_buf);
-	zassert_equal(ret, 0, "Expect the first registered raw id 0");
 
 	greybus_rx_handler(1, req);
 	resp = gb_transport_get_message();
@@ -79,5 +88,39 @@ ZTEST(greybus_raw_tests, test_send_data)
 	greybus_rx_handler(1, req);
 
 	gb_message_dealloc(resp.msg);
-	gb_message_dealloc(req);
+}
+
+static void send_invalid_data(struct gb_message *req)
+{
+	struct gb_msg_with_cport resp;
+	int count = cb_count;
+
+	greybus_rx_handler(1, req);
+	resp = gb_transport_get_message();
+
+	zassert_equal(resp.cport, 1, "Invalid cport");
+	zassert_equal(gb_message_type(resp.msg), GB_RESPONSE(GB_RAW_TYPE_SEND),
+		      "Invalid response type");
+	zassert_equal(resp.msg->header.result, GB_OP_INVALID, "Expected GB_OP_INVALID");
+	zassert_equal(cb_count, count, "Callback should not be called");
+
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_raw_tests, test_send_invalid_len)
+{
+	static const uint32_t lens[] = {5, UINT32_MAX};
+	struct gb_raw_send_request *req_data;
+	struct gb_message *req;
+
+	/* Too short for the length field */
+	send_invalid_data(gb_message_request_alloc(sizeof(*req_data) - 1, GB_RAW_TYPE_SEND, false));
+
+	/* Length field exceeds the received data */
+	for (size_t i = 0; i < ARRAY_SIZE(lens); i++) {
+		req = gb_message_request_alloc(sizeof(*req_data) + 4, GB_RAW_TYPE_SEND, false);
+		req_data = (struct gb_raw_send_request *)req->payload;
+		req_data->len = sys_cpu_to_le32(lens[i]);
+		send_invalid_data(req);
+	}
 }
