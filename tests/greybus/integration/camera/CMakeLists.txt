@@ -6,6 +6,7 @@ project(fake_camera_test)
 
 #absolute path
 get_filename_component(GB_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../../.. ABSOLUTE)
+target_include_directories(app PRIVATE ${GB_ROOT}/drivers/video)
 
 #compiling both the test and driver
 target_sources(app PRIVATE 
