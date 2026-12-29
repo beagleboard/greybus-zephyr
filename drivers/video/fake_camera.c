@@ -5,6 +5,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/kernel.h>
 #include <string.h>
+#include "fake_camera.h"
 
 LOG_MODULE_REGISTER(fake_cam, LOG_LEVEL_INF);
 
@@ -81,11 +82,23 @@ static int cam_set_stream(const struct device *dev, bool enable, enum video_buf_
 	return 0;
 }
 
+static const struct video_format_cap no_formats[] = { {0} };
+static const struct video_format_cap *cam_formats = no_formats;
+
+void fake_camera_set_formats(const struct video_format_cap *formats)
+{
+	cam_formats = formats;
+}
+
 static int cam_get_caps(const struct device *dev, struct video_caps *caps)
 {
 	if (caps->type != VIDEO_BUF_TYPE_OUTPUT) {
 		return -EINVAL;
 	}
+	if (cam_formats == NULL) {
+		return -EIO;
+	}
+	caps->format_caps = cam_formats;
 	caps->min_vbuf_count = 1;
 	return 0;
 }

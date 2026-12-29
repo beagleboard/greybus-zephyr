@@ -12,6 +12,7 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/fff.h>
+#include "fake_camera.h"
 
 DEFINE_FFF_GLOBALS;
 LOG_MODULE_REGISTER(greybus_camera_test, CONFIG_GREYBUS_LOG_LEVEL);
@@ -96,6 +97,84 @@ ZTEST(greybus_camera_tests, test_bad_configure_zero_res)
 		      resp.msg->header.result);
 
 	gb_message_dealloc(resp.msg);
+}
+
+static const struct video_format_cap formats[] = {
+	{
+		.pixelformat = VIDEO_PIX_FMT_RGB565,
+		.width_min = 640,
+		.width_max = 1280,
+		.height_min = 360,
+		.height_max = 720,
+		.width_step = 640,
+		.height_step = 360,
+	},
+	{
+		.pixelformat = VIDEO_PIX_FMT_JPEG,
+		.width_min = 320,
+		.width_max = 640,
+		.height_min = 240,
+		.height_max = 480,
+		.width_step = 320,
+		.height_step = 240,
+	},
+	{0},
+};
+
+static void check_capabilities(const struct video_format_cap *caps, uint8_t result,
+			       const uint8_t *expected, size_t len)
+{
+	struct gb_message *req = gb_message_request_alloc(0, GB_CAMERA_TYPE_CAPABILITIES, false);
+	struct gb_msg_with_cport resp;
+
+	zassert_not_null(req);
+	fake_camera_set_formats(caps);
+	greybus_rx_handler(camera_cport, req);
+	resp = gb_transport_get_message();
+	fake_camera_set_formats(&formats[2]);
+
+	zassert_not_null(resp.msg);
+	zassert_equal(resp.cport, camera_cport);
+	zassert_equal(resp.msg->header.type, GB_RESPONSE(GB_CAMERA_TYPE_CAPABILITIES));
+	zassert_equal(resp.msg->header.result, result);
+	zassert_equal(gb_message_payload_len(resp.msg), len);
+	if (len > 0) {
+		zassert_mem_equal(resp.msg->payload, expected, len);
+	}
+	gb_message_dealloc(resp.msg);
+}
+
+ZTEST(greybus_camera_tests, test_capabilities_jpeg)
+{
+	/* ExtCSI count and padding, then format, width, height, FPS and reserved bytes. */
+	static const uint8_t expected[] = {
+		1, 0, 0, 0,
+		1, 0, 0, 0, 0x80, 0x02, 0xe0, 0x01, 30, 0, 0, 0,
+	};
+
+	check_capabilities(&formats[1], GB_OP_SUCCESS, expected, sizeof(expected));
+}
+
+ZTEST(greybus_camera_tests, test_capabilities_multiple_formats)
+{
+	static const uint8_t expected[] = {
+		2, 0, 0, 0,
+		/* Unsupported RGB565 maps to zero and retains its dimensions. */
+		0, 0, 0, 0, 0x00, 0x05, 0xd0, 0x02, 30, 0, 0, 0,
+		1, 0, 0, 0, 0x80, 0x02, 0xe0, 0x01, 30, 0, 0, 0,
+	};
+
+	check_capabilities(formats, GB_OP_SUCCESS, expected, sizeof(expected));
+}
+
+ZTEST(greybus_camera_tests, test_capabilities_no_formats)
+{
+	check_capabilities(&formats[2], GB_OP_UNKNOWN_ERROR, NULL, 0);
+}
+
+ZTEST(greybus_camera_tests, test_capabilities_device_error)
+{
+	check_capabilities(NULL, GB_OP_UNKNOWN_ERROR, NULL, 0);
 }
 
 ZTEST(greybus_camera_tests, test_configure_valid)
