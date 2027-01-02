@@ -1,0 +1,8 @@
+# Copyright (c) 2026, BeagleBoard.org
+# SPDX-License-Identifier: Apache-2.0
+
+description: Test SPI device exposed over Greybus
+
+compatible: "zephyr,greybus-spi-test-device"
+
+include: [spi-device.yaml]

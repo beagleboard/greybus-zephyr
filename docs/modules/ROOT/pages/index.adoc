@@ -33,7 +33,7 @@ Greybus. Currently, this module supports the following protocols:
 | Vibrator                 | x     |       |
 | USB                      |       |       | x
 | xref:gpio.adoc[GPIO]     | x     |       |
-| SPI                      |       | x     |
+| xref:spi.adoc[SPI]       |       | x     |
 | UART                     |       | x     |
 | PWM                      |       | x     |
 | xref:i2c.adoc[I2C]       | x     |       |

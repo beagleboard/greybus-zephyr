@@ -24,6 +24,10 @@ properties:
     type: phandles
     description: SPI controllers in the bundle
 
+  spi-devices:
+    type: phandles
+    description: SPI devices on the bundle's SPI controllers exposed over Greybus
+
   uart-controllers:
     type: phandles
     description: UART controllers in the bundle
