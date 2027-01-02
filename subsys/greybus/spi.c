@@ -71,7 +71,7 @@ static void gb_spi_protocol_device_config(uint16_t cport, struct gb_message *req
 		(const struct gb_spi_device_config_request *)req->payload;
 	struct gb_spi_device_config_response dev_data = {0};
 
-	if (gb_message_payload_len(req) < sizeof(*req_data)) {
+	if (!gb_message_is_valid(req, sizeof(*req_data))) {
 		LOG_ERR("dropping short message");
 		return gb_transport_message_empty_response_send(req, GB_OP_INVALID, cport);
 	}
