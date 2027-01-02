@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Aditya Raj
+# SPDX-License-Identifier: Apache-2.0
+ 
+description: Fake haptics device for Greybus vibrator tests on native_sim
+ 
+compatible: "zephyr,fake-haptics"
+ 
+include: base.yaml
+ 
